@@ -220,14 +220,14 @@ impl UnitwatchWindow {
                 continue;
             }
 
-            let row = adw::ActionRow::builder()
-                .title(&glib::markup_escape_text(&entry.unit))
-                .subtitle(&glib::markup_escape_text(&format!(
-                    "{} ({}) • {}",
-                    entry.active, entry.sub, entry.description
-                )))
-                .activatable(true)
-                .build();
+           let row = adw::ActionRow::builder()
+    .title(glib::markup_escape_text(&entry.unit))
+    .subtitle(glib::markup_escape_text(&format!(
+        "{} ({}) • {}",
+        entry.active, entry.sub, entry.description
+    )))
+    .activatable(true)
+    .build();
 
             let unit_name = entry.unit.clone();
             let window = self.clone();
