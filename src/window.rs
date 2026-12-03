@@ -85,11 +85,17 @@ mod imp {
         #[template_child]
         pub unit_search_entry: TemplateChild<gtk::SearchEntry>,
         #[template_child]
+        pub kind_services_btn: TemplateChild<gtk::ToggleButton>,
+        #[template_child]
+        pub kind_all_btn: TemplateChild<gtk::ToggleButton>,
+        #[template_child]
         pub failed_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub active_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub inactive_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub inspector_stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub meta_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
@@ -101,7 +107,7 @@ mod imp {
         #[template_child]
         pub log_follow_toggle: TemplateChild<gtk::ToggleButton>,
         #[template_child]
-        pub severity_combo: TemplateChild<gtk::ComboBoxText>,
+        pub severity_dropdown: TemplateChild<gtk::DropDown>,
         #[template_child]
         pub log_search_entry: TemplateChild<gtk::SearchEntry>,
         #[template_child]
@@ -128,15 +134,18 @@ mod imp {
                 scope_system_btn: TemplateChild::default(),
                 refresh_button: TemplateChild::default(),
                 unit_search_entry: TemplateChild::default(),
+                kind_services_btn: TemplateChild::default(),
+                kind_all_btn: TemplateChild::default(),
                 failed_group: TemplateChild::default(),
                 active_group: TemplateChild::default(),
                 inactive_group: TemplateChild::default(),
+                inspector_stack: TemplateChild::default(),
                 meta_group: TemplateChild::default(),
                 state_row: TemplateChild::default(),
                 pid_cgroup_row: TemplateChild::default(),
                 fragment_row: TemplateChild::default(),
                 log_follow_toggle: TemplateChild::default(),
-                severity_combo: TemplateChild::default(),
+                severity_dropdown: TemplateChild::default(),
                 log_search_entry: TemplateChild::default(),
                 log_clear_button: TemplateChild::default(),
                 log_view: TemplateChild::default(),
@@ -172,6 +181,17 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             let obj = self.obj();
+            self.inspector_stack.set_visible_child_name("empty");
+
+            let severities = gtk::StringList::new(&[
+                "All Severities",
+                "Error Only",
+                "Warning and Above",
+                "Notice and Above",
+                "Info and Above",
+            ]);
+            self.severity_dropdown.set_model(Some(&severities));
+            self.severity_dropdown.set_selected(0);
 
             self.refresh_button.connect_clicked(glib::clone!(
                 #[weak]
@@ -211,6 +231,18 @@ mod imp {
                 }
             ));
 
+            for btn in [&*self.kind_services_btn, &*self.kind_all_btn] {
+                btn.connect_toggled(glib::clone!(
+                    #[weak]
+                    obj,
+                    move |b| {
+                        if b.is_active() {
+                            obj.render_unit_groups();
+                        }
+                    }
+                ));
+            }
+
             self.log_follow_toggle.connect_toggled(glib::clone!(
                 #[weak]
                 obj,
@@ -223,7 +255,7 @@ mod imp {
                 }
             ));
 
-            self.severity_combo.connect_changed(glib::clone!(
+            self.severity_dropdown.connect_selected_notify(glib::clone!(
                 #[weak]
                 obj,
                 move |_| {
@@ -290,17 +322,11 @@ impl UnitwatchWindow {
     }
 
     fn selected_min_severity(&self) -> Option<LogSeverity> {
-        let active_id = self
-            .imp()
-            .severity_combo
-            .active_id()
-            .map(|s| s.to_string())
-            .unwrap_or_else(|| "all".to_string());
-        match active_id.as_str() {
-            "err" => Some(LogSeverity::Error),
-            "warn" => Some(LogSeverity::Warning),
-            "notice" => Some(LogSeverity::Notice),
-            "info" => Some(LogSeverity::Info),
+        match self.imp().severity_dropdown.selected() {
+            1 => Some(LogSeverity::Error),
+            2 => Some(LogSeverity::Warning),
+            3 => Some(LogSeverity::Notice),
+            4 => Some(LogSeverity::Info),
             _ => None,
         }
     }
@@ -354,9 +380,11 @@ impl UnitwatchWindow {
         let window = self.clone();
         let source_id = glib::timeout_add_local(Duration::from_millis(250), move || {
             let drained: Vec<JournalEntry> = {
-                let mut queue = window.imp().pending_entries.lock().unwrap_or_else(|e| {
-                    e.into_inner()
-                });
+                let mut queue = window
+                    .imp()
+                    .pending_entries
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
                 std::mem::take(&mut *queue)
             };
 
@@ -426,6 +454,7 @@ impl UnitwatchWindow {
     fn render_unit_groups(&self) {
         let imp = self.imp();
         let query = imp.unit_search_entry.text().trim().to_lowercase();
+        let services_only = imp.kind_services_btn.is_active();
 
         for row in imp.failed_rows.borrow_mut().drain(..) {
             imp.failed_group.remove(&row);
@@ -443,6 +472,9 @@ impl UnitwatchWindow {
         let mut inactive_n = 0usize;
 
         for entry in units.iter() {
+            if services_only && !entry.unit.ends_with(".service") {
+                continue;
+            }
             if !query.is_empty()
                 && !entry.unit.to_lowercase().contains(&query)
                 && !entry.description.to_lowercase().contains(&query)
@@ -451,13 +483,27 @@ impl UnitwatchWindow {
             }
 
             let row = adw::ActionRow::builder()
-                .title(glib::markup_escape_text(&entry.unit))
-                .subtitle(glib::markup_escape_text(&format!(
-                    "{} ({}) • {}",
+                .title(&entry.unit)
+                .subtitle(&format!(
+                    "{} ({}) - {}",
                     entry.active, entry.sub, entry.description
-                )))
+                ))
+                .subtitle_lines(1)
+                .use_markup(false)
                 .activatable(true)
                 .build();
+
+            let (badge_text, badge_class) = match entry.bucket() {
+                UnitGroupBucket::Failed => ("Failed", "error"),
+                UnitGroupBucket::Active => ("Active", "success"),
+                UnitGroupBucket::Inactive => ("Inactive", "accent"),
+            };
+
+            let badge = gtk::Label::new(Some(badge_text));
+            badge.add_css_class("caption-heading");
+            badge.add_css_class(badge_class);
+            badge.set_valign(gtk::Align::Center);
+            row.add_suffix(&badge);
 
             let unit_name = entry.unit.clone();
             let window = self.clone();
@@ -484,6 +530,7 @@ impl UnitwatchWindow {
             }
         }
 
+        imp.failed_group.set_visible(failed_n > 0);
         imp.failed_group
             .set_description(Some(&format!("{failed_n} failed")));
         imp.active_group
@@ -496,6 +543,7 @@ impl UnitwatchWindow {
         let was_following = self.imp().log_follow_toggle.is_active();
         self.stop_following();
         self.imp().log_follow_toggle.set_active(false);
+        self.imp().inspector_stack.set_visible_child_name("details");
 
         *self.imp().selected_unit.borrow_mut() = Some(unit_name.to_string());
         self.imp().meta_group.set_title(unit_name);
@@ -531,7 +579,7 @@ impl UnitwatchWindow {
                         .map(|u| format!("{:.1} ms", u as f64 / 1000.0))
                         .unwrap_or_else(|| "n/a".to_string());
                     imp.pid_cgroup_row.set_subtitle(&format!(
-                        "MainPID {} • Memory {} • CPU {}",
+                        "MainPID {} | Memory {} | CPU {}",
                         props.main_pid, mem, cpu_ms
                     ));
                     let frag = props
@@ -544,7 +592,7 @@ impl UnitwatchWindow {
                         &props.control_group
                     };
                     imp.fragment_row
-                        .set_subtitle(&format!("Unit file: {frag} • Cgroup: {cg}"));
+                        .set_subtitle(&format!("Unit file: {frag} | Cgroup: {cg}"));
                 }
                 Err(err) => {
                     imp.toast_overlay

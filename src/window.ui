@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <interface>
   <requires lib="gtk" version="4.0"/>
-  <requires lib="Adw" version="1.0"/>
+  <requires lib="Adw" version="1.6"/>
   <template class="UnitwatchWindow" parent="AdwApplicationWindow">
     <property name="title" translatable="yes">UnitWatch</property>
-    <property name="default-width">1100</property>
-    <property name="default-height">700</property>
+    <property name="default-width">1140</property>
+    <property name="default-height">720</property>
     <property name="content">
       <object class="AdwToastOverlay" id="toast_overlay">
         <property name="child">
           <object class="AdwNavigationSplitView" id="split_view">
-            <property name="min-sidebar-width">320</property>
+            <property name="min-sidebar-width">330</property>
             <property name="max-sidebar-width">430</property>
             <property name="sidebar">
               <object class="AdwNavigationPage" id="sidebar_page">
@@ -22,6 +22,9 @@
                         <child type="start">
                           <object class="GtkBox">
                             <property name="spacing">4</property>
+                            <style>
+                              <class name="linked"/>
+                            </style>
                             <child>
                               <object class="GtkToggleButton" id="scope_user_btn">
                                 <property name="label" translatable="yes">User</property>
@@ -45,12 +48,40 @@
                       </object>
                     </child>
                     <child type="top">
-                      <object class="GtkSearchEntry" id="unit_search_entry">
-                        <property name="placeholder-text" translatable="yes">Filter units by name or description…</property>
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">6</property>
                         <property name="margin-start">8</property>
                         <property name="margin-end">8</property>
                         <property name="margin-top">6</property>
                         <property name="margin-bottom">6</property>
+                        <child>
+                          <object class="GtkSearchEntry" id="unit_search_entry">
+                            <property name="placeholder-text" translatable="yes">Filter units by name or description…</property>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkBox">
+                            <property name="orientation">horizontal</property>
+                            <property name="halign">fill</property>
+                            <property name="homogeneous">True</property>
+                            <style>
+                              <class name="linked"/>
+                            </style>
+                            <child>
+                              <object class="GtkToggleButton" id="kind_services_btn">
+                                <property name="label" translatable="yes">Services</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkToggleButton" id="kind_all_btn">
+                                <property name="label" translatable="yes">All Units</property>
+                                <property name="group">kind_services_btn</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
                       </object>
                     </child>
                     <property name="content">
@@ -99,99 +130,126 @@
                       </object>
                     </child>
                     <property name="content">
-                      <object class="GtkBox">
-                        <property name="orientation">vertical</property>
-                        <property name="spacing">10</property>
-                        <property name="margin-start">12</property>
-                        <property name="margin-end">12</property>
-                        <property name="margin-top">12</property>
-                        <property name="margin-bottom">12</property>
+                      <object class="GtkStack" id="inspector_stack">
                         <child>
-                          <object class="AdwPreferencesGroup" id="meta_group">
-                            <property name="title" translatable="yes">Select a Unit</property>
-                            <child>
-                              <object class="AdwActionRow" id="state_row">
-                                <property name="title" translatable="yes">State</property>
-                                <property name="subtitle" translatable="yes">—</property>
+                          <object class="GtkStackPage">
+                            <property name="name">empty</property>
+                            <property name="child">
+                              <object class="AdwStatusPage" id="empty_status_page">
+                                <property name="icon-name">system-run-symbolic</property>
+                                <property name="title" translatable="yes">No Unit Selected</property>
+                                <property name="description" translatable="yes">Choose a systemd unit from the sidebar to inspect its state, cgroup v2 metrics, and journal logs.</property>
                               </object>
-                            </child>
-                            <child>
-                              <object class="AdwActionRow" id="pid_cgroup_row">
-                                <property name="title" translatable="yes">PID and Cgroup Metrics</property>
-                                <property name="subtitle" translatable="yes">—</property>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="AdwActionRow" id="fragment_row">
-                                <property name="title" translatable="yes">Unit File and Cgroup Path</property>
-                                <property name="subtitle" translatable="yes">—</property>
-                              </object>
-                            </child>
+                            </property>
                           </object>
                         </child>
                         <child>
-                          <object class="GtkBox">
-                            <property name="orientation">horizontal</property>
-                            <property name="spacing">8</property>
-                            <child>
-                              <object class="GtkLabel">
-                                <property name="label" translatable="yes">Journal Logs</property>
-                                <property name="xalign">0</property>
-                                <property name="hexpand">True</property>
-                                <style>
-                                  <class name="heading"/>
-                                </style>
+                          <object class="GtkStackPage">
+                            <property name="name">details</property>
+                            <property name="child">
+                              <object class="GtkBox">
+                                <property name="orientation">vertical</property>
+                                <property name="spacing">10</property>
+                                <property name="margin-start">12</property>
+                                <property name="margin-end">12</property>
+                                <property name="margin-top">12</property>
+                                <property name="margin-bottom">12</property>
+                                <child>
+                                  <object class="AdwPreferencesGroup" id="meta_group">
+                                    <property name="title" translatable="yes">Unit Details</property>
+                                    <child>
+                                      <object class="AdwActionRow" id="state_row">
+                                        <property name="title" translatable="yes">State</property>
+                                        <property name="subtitle" translatable="yes">—</property>
+                                        <property name="use-markup">False</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="AdwActionRow" id="pid_cgroup_row">
+                                        <property name="title" translatable="yes">PID and Cgroup Metrics</property>
+                                        <property name="subtitle" translatable="yes">—</property>
+                                        <property name="use-markup">False</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="AdwActionRow" id="fragment_row">
+                                        <property name="title" translatable="yes">Unit File and Cgroup Path</property>
+                                        <property name="subtitle" translatable="yes">—</property>
+                                        <property name="use-markup">False</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkBox">
+                                    <property name="orientation">horizontal</property>
+                                    <property name="spacing">8</property>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Journal Logs</property>
+                                        <property name="xalign">0</property>
+                                        <property name="hexpand">True</property>
+                                        <style>
+                                          <class name="heading"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkToggleButton" id="log_follow_toggle">
+                                        <property name="label" translatable="yes">Follow</property>
+                                        <property name="tooltip-text" translatable="yes">Stream live logs with journalctl -f</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkDropDown" id="severity_dropdown">
+                                        <property name="tooltip-text" translatable="yes">Minimum log severity</property>
+                                        <property name="model">
+                                          <object class="GtkStringList">
+                                            <items>
+                                              <item translatable="yes">All Severities</item>
+                                              <item translatable="yes">Error Only</item>
+                                              <item translatable="yes">Warning and Above</item>
+                                              <item translatable="yes">Notice and Above</item>
+                                              <item translatable="yes">Info and Above</item>
+                                            </items>
+                                          </object>
+                                        </property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkSearchEntry" id="log_search_entry">
+                                        <property name="placeholder-text" translatable="yes">Search logs…</property>
+                                        <property name="width-chars">18</property>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkButton" id="log_clear_button">
+                                        <property name="icon-name">edit-clear-symbolic</property>
+                                        <property name="tooltip-text" translatable="yes">Clear Log Buffer</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkScrolledWindow">
+                                    <property name="vexpand">True</property>
+                                    <property name="hexpand">True</property>
+                                    <property name="has-frame">True</property>
+                                    <child>
+                                      <object class="GtkTextView" id="log_view">
+                                        <property name="editable">False</property>
+                                        <property name="monospace">True</property>
+                                        <property name="wrap-mode">word-char</property>
+                                        <property name="left-margin">10</property>
+                                        <property name="right-margin">10</property>
+                                        <property name="top-margin">8</property>
+                                        <property name="bottom-margin">8</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
                               </object>
-                            </child>
-                            <child>
-                              <object class="GtkToggleButton" id="log_follow_toggle">
-                                <property name="label" translatable="yes">Follow</property>
-                                <property name="tooltip-text" translatable="yes">Stream live logs with journalctl -f</property>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkComboBoxText" id="severity_combo">
-                                <property name="active">0</property>
-                                <property name="tooltip-text" translatable="yes">Minimum log severity</property>
-                                <items>
-                                  <item id="all" translatable="yes">All Severities</item>
-                                  <item id="err" translatable="yes">Error Only</item>
-                                  <item id="warn" translatable="yes">Warning and Above</item>
-                                  <item id="notice" translatable="yes">Notice and Above</item>
-                                  <item id="info" translatable="yes">Info and Above</item>
-                                </items>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkSearchEntry" id="log_search_entry">
-                                <property name="placeholder-text" translatable="yes">Search logs…</property>
-                                <property name="width-chars">18</property>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkButton" id="log_clear_button">
-                                <property name="icon-name">edit-clear-symbolic</property>
-                                <property name="tooltip-text" translatable="yes">Clear Log Buffer</property>
-                              </object>
-                            </child>
-                          </object>
-                        </child>
-                        <child>
-                          <object class="GtkScrolledWindow">
-                            <property name="vexpand">True</property>
-                            <property name="hexpand">True</property>
-                            <property name="has-frame">True</property>
-                            <child>
-                              <object class="GtkTextView" id="log_view">
-                                <property name="editable">False</property>
-                                <property name="monospace">True</property>
-                                <property name="wrap-mode">word-char</property>
-                                <property name="left-margin">10</property>
-                                <property name="right-margin">10</property>
-                                <property name="top-margin">8</property>
-                                <property name="bottom-margin">8</property>
-                              </object>
-                            </child>
+                            </property>
                           </object>
                         </child>
                       </object>
