@@ -127,12 +127,6 @@ mod imp {
         #[template_child]
         pub inactive_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
-        pub theme_system_btn: TemplateChild<gtk::ToggleButton>,
-        #[template_child]
-        pub theme_light_btn: TemplateChild<gtk::ToggleButton>,
-        #[template_child]
-        pub theme_dark_btn: TemplateChild<gtk::ToggleButton>,
-        #[template_child]
         pub inspector_stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub meta_group: TemplateChild<adw::PreferencesGroup>,
@@ -178,9 +172,6 @@ mod imp {
                 failed_group: TemplateChild::default(),
                 active_group: TemplateChild::default(),
                 inactive_group: TemplateChild::default(),
-                theme_system_btn: TemplateChild::default(),
-                theme_light_btn: TemplateChild::default(),
-                theme_dark_btn: TemplateChild::default(),
                 inspector_stack: TemplateChild::default(),
                 meta_group: TemplateChild::default(),
                 state_row: TemplateChild::default(),
@@ -247,22 +238,6 @@ mod imp {
             ]);
             self.severity_dropdown.set_model(Some(&severities));
             self.severity_dropdown.set_selected(0);
-
-            self.theme_system_btn.connect_toggled(|btn| {
-                if btn.is_active() {
-                    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
-                }
-            });
-            self.theme_light_btn.connect_toggled(|btn| {
-                if btn.is_active() {
-                    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
-                }
-            });
-            self.theme_dark_btn.connect_toggled(|btn| {
-                if btn.is_active() {
-                    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
-                }
-            });
 
             self.refresh_button.connect_clicked(glib::clone!(
                 #[weak]

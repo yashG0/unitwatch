@@ -128,35 +128,6 @@
                   <object class="AdwToolbarView">
                     <child type="top">
                       <object class="AdwHeaderBar">
-                        <child type="start">
-                          <object class="GtkBox">
-                            <property name="tooltip-text" translatable="yes">Color Theme (Follows GNOME Accent Color)</property>
-                            <style>
-                              <class name="linked"/>
-                            </style>
-                            <child>
-                              <object class="GtkToggleButton" id="theme_system_btn">
-                                <property name="icon-name">preferences-desktop-appearance-symbolic</property>
-                                <property name="tooltip-text" translatable="yes">Follow System Theme</property>
-                                <property name="active">True</property>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkToggleButton" id="theme_light_btn">
-                                <property name="icon-name">weather-clear-symbolic</property>
-                                <property name="tooltip-text" translatable="yes">Light Theme</property>
-                                <property name="group">theme_system_btn</property>
-                              </object>
-                            </child>
-                            <child>
-                              <object class="GtkToggleButton" id="theme_dark_btn">
-                                <property name="icon-name">weather-clear-night-symbolic</property>
-                                <property name="tooltip-text" translatable="yes">Dark Theme</property>
-                                <property name="group">theme_system_btn</property>
-                              </object>
-                            </child>
-                          </object>
-                        </child>
                         <child type="end">
                           <object class="GtkMenuButton">
                             <property name="primary">True</property>
@@ -291,6 +262,24 @@
     </property>
   </template>
   <menu id="primary_menu">
+    <section>
+      <attribute name="label" translatable="yes">Theme</attribute>
+      <item>
+        <attribute name="label" translatable="yes">_System</attribute>
+        <attribute name="action">app.theme</attribute>
+        <attribute name="target">system</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Light</attribute>
+        <attribute name="action">app.theme</attribute>
+        <attribute name="target">light</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">_Dark</attribute>
+        <attribute name="action">app.theme</attribute>
+        <attribute name="target">dark</attribute>
+      </item>
+    </section>
     <section>
       <item>
         <attribute name="label" translatable="yes">_Preferences</attribute>
