@@ -4,14 +4,14 @@
   <requires lib="Adw" version="1.0"/>
   <template class="UnitwatchWindow" parent="AdwApplicationWindow">
     <property name="title" translatable="yes">UnitWatch</property>
-    <property name="default-width">1040</property>
-    <property name="default-height">680</property>
+    <property name="default-width">1100</property>
+    <property name="default-height">700</property>
     <property name="content">
       <object class="AdwToastOverlay" id="toast_overlay">
         <property name="child">
           <object class="AdwNavigationSplitView" id="split_view">
-            <property name="min-sidebar-width">310</property>
-            <property name="max-sidebar-width">420</property>
+            <property name="min-sidebar-width">320</property>
+            <property name="max-sidebar-width">430</property>
             <property name="sidebar">
               <object class="AdwNavigationPage" id="sidebar_page">
                 <property name="title" translatable="yes">Units</property>
@@ -101,7 +101,7 @@
                     <property name="content">
                       <object class="GtkBox">
                         <property name="orientation">vertical</property>
-                        <property name="spacing">8</property>
+                        <property name="spacing">10</property>
                         <property name="margin-start">12</property>
                         <property name="margin-end">12</property>
                         <property name="margin-top">12</property>
@@ -130,12 +130,49 @@
                           </object>
                         </child>
                         <child>
-                          <object class="GtkLabel">
-                            <property name="label" translatable="yes">Recent Journal Entries</property>
-                            <property name="xalign">0</property>
-                            <style>
-                              <class name="heading"/>
-                            </style>
+                          <object class="GtkBox">
+                            <property name="orientation">horizontal</property>
+                            <property name="spacing">8</property>
+                            <child>
+                              <object class="GtkLabel">
+                                <property name="label" translatable="yes">Journal Logs</property>
+                                <property name="xalign">0</property>
+                                <property name="hexpand">True</property>
+                                <style>
+                                  <class name="heading"/>
+                                </style>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkToggleButton" id="log_follow_toggle">
+                                <property name="label" translatable="yes">Follow</property>
+                                <property name="tooltip-text" translatable="yes">Stream live logs with journalctl -f</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkComboBoxText" id="severity_combo">
+                                <property name="active">0</property>
+                                <items>
+                                  <item id="all" translatable="yes">All Severities</item>
+                                  <item id="err" translatable="yes">Error Only</item>
+                                  <item id="warn" translatable="yes">Warning &amp; Above</item>
+                                  <item id="notice" translatable="yes">Notice &amp; Above</item>
+                                  <item id="info" translatable="yes">Info &amp; Above</item>
+                                </items>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkSearchEntry" id="log_search_entry">
+                                <property name="placeholder-text" translatable="yes">Search logs…</property>
+                                <property name="width-chars">18</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkButton" id="log_clear_button">
+                                <property name="icon-name">edit-clear-symbolic</property>
+                                <property name="tooltip-text" translatable="yes">Clear Log Buffer</property>
+                              </object>
+                            </child>
                           </object>
                         </child>
                         <child>

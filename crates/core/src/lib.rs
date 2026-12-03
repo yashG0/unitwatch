@@ -1,7 +1,10 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 pub const CRITICAL_USER_UNITS: &[&str] = &[
     "dbus.service",
@@ -197,6 +200,76 @@ pub fn fetch_recent_journal(
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     Ok(stdout.lines().filter_map(parse_journal_jsonl_line).collect())
+}
+
+pub fn matches_journal_filter(
+    entry: &JournalEntry,
+    min_severity: Option<LogSeverity>,
+    query: &str,
+) -> bool {
+    if let Some(min_sev) = min_severity {
+        if entry.severity > min_sev {
+            return false;
+        }
+    }
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    entry.message.to_lowercase().contains(&q)
+        || entry
+            .comm
+            .as_deref()
+            .map(|c| c.to_lowercase().contains(&q))
+            .unwrap_or(false)
+        || entry
+            .pid
+            .map(|p| p.to_string().contains(&q))
+            .unwrap_or(false)
+}
+
+pub fn stream_journal_follow<F>(
+    scope: UnitScope,
+    unit_name: &str,
+    stop_flag: Arc<AtomicBool>,
+    mut on_entry: F,
+) -> Result<(), String>
+where
+    F: FnMut(JournalEntry),
+{
+    let mut cmd = Command::new("journalctl");
+    if scope == UnitScope::User {
+        cmd.arg("--user");
+    }
+    let mut child = cmd
+        .args(["-u", unit_name, "-n", "0", "-f", "-o", "json", "--no-pager"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("failed to spawn journalctl -f: {e}"))?;
+
+    let Some(stdout) = child.stdout.take() else {
+        return Err("failed to capture journalctl stdout".to_string());
+    };
+
+    let reader = BufReader::new(stdout);
+    for line in reader.lines() {
+        if stop_flag.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(());
+        }
+        let Ok(raw_line) = line else {
+            break;
+        };
+        if let Some(entry) = parse_journal_jsonl_line(&raw_line) {
+            on_entry(entry);
+        }
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(())
 }
 
 pub fn parse_units_json(raw: &str) -> Result<Vec<SystemdUnitEntry>, serde_json::Error> {
