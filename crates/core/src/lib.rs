@@ -26,6 +26,81 @@ pub const CRITICAL_SYSTEM_UNITS: &[&str] = &[
     "lightdm.service",
 ];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum UnitCategory {
+    SessionDesktop,
+    SystemDaemons,
+    Services,
+    OtherUnits,
+}
+
+impl UnitCategory {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SessionDesktop => "Session & Desktop",
+            Self::SystemDaemons => "System & Daemons",
+            Self::Services => "Services",
+            Self::OtherUnits => "Other Units",
+        }
+    }
+
+    pub fn classify(unit_name: &str, scope: UnitScope) -> Self {
+        let name = unit_name.to_lowercase();
+        if name.contains("pipewire")
+            || name.contains("wireplumber")
+            || name.contains("pulse")
+            || name.contains("gnome")
+            || name.contains("xdg")
+            || name.contains("at-spi")
+            || name.contains("dbus")
+            || name.contains("waybar")
+            || name.contains("mutter")
+            || name.contains("gdm")
+            || name.contains("sddm")
+        {
+            Self::SessionDesktop
+        } else if scope == UnitScope::System
+            && (name.starts_with("systemd-")
+                || name.contains("journald")
+                || name.contains("logind")
+                || name.contains("udevd")
+                || name.contains("network")
+                || name.ends_with(".mount")
+                || name.ends_with(".slice")
+                || name.ends_with(".target"))
+        {
+            Self::SystemDaemons
+        } else if name.ends_with(".service") {
+            Self::Services
+        } else {
+            Self::OtherUnits
+        }
+    }
+
+    pub fn subcategory(unit_name: &str) -> &'static str {
+        let name = unit_name.to_lowercase();
+        if name.contains("pipewire") || name.contains("wireplumber") || name.contains("pulse") {
+            "Audio & Media"
+        } else if name.contains("dbus") || name.contains("at-spi") {
+            "D-Bus & IPC"
+        } else if name.contains("gnome") || name.contains("xdg") || name.contains("gdm") {
+            "Desktop & Session"
+        } else if name.contains("journal") || name.contains("logind") || name.contains("udevd") {
+            "systemd Core"
+        } else if name.ends_with(".mount") || name.contains("fs") || name.contains("disk") {
+            "Mounts & Storage"
+        } else if name.ends_with(".socket") {
+            "Socket Activation"
+        } else if name.ends_with(".timer") {
+            "Timers"
+        } else if name.ends_with(".service") {
+            "Background Service"
+        } else {
+            "Unit"
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum UnitScope {
     User,

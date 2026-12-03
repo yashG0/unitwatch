@@ -4,14 +4,14 @@
   <requires lib="Adw" version="1.6"/>
   <template class="UnitwatchWindow" parent="AdwApplicationWindow">
     <property name="title" translatable="yes">UnitWatch</property>
-    <property name="default-width">1140</property>
-    <property name="default-height">720</property>
+    <property name="default-width">1180</property>
+    <property name="default-height">740</property>
     <property name="content">
       <object class="AdwToastOverlay" id="toast_overlay">
         <property name="child">
           <object class="AdwNavigationSplitView" id="split_view">
-            <property name="min-sidebar-width">330</property>
-            <property name="max-sidebar-width">430</property>
+            <property name="min-sidebar-width">340</property>
+            <property name="max-sidebar-width">440</property>
             <property name="sidebar">
               <object class="AdwNavigationPage" id="sidebar_page">
                 <property name="title" translatable="yes">Units</property>
@@ -63,21 +63,32 @@
                         <child>
                           <object class="GtkBox">
                             <property name="orientation">horizontal</property>
-                            <property name="halign">fill</property>
-                            <property name="homogeneous">True</property>
-                            <style>
-                              <class name="linked"/>
-                            </style>
+                            <property name="spacing">6</property>
                             <child>
-                              <object class="GtkToggleButton" id="kind_services_btn">
-                                <property name="label" translatable="yes">Services</property>
-                                <property name="active">True</property>
+                              <object class="GtkBox">
+                                <property name="orientation">horizontal</property>
+                                <property name="homogeneous">True</property>
+                                <style>
+                                  <class name="linked"/>
+                                </style>
+                                <child>
+                                  <object class="GtkToggleButton" id="kind_services_btn">
+                                    <property name="label" translatable="yes">Services</property>
+                                    <property name="active">True</property>
+                                  </object>
+                                </child>
+                                <child>
+                                  <object class="GtkToggleButton" id="kind_all_btn">
+                                    <property name="label" translatable="yes">All</property>
+                                    <property name="group">kind_services_btn</property>
+                                  </object>
+                                </child>
                               </object>
                             </child>
                             <child>
-                              <object class="GtkToggleButton" id="kind_all_btn">
-                                <property name="label" translatable="yes">All Units</property>
-                                <property name="group">kind_services_btn</property>
+                              <object class="GtkDropDown" id="category_dropdown">
+                                <property name="hexpand">True</property>
+                                <property name="tooltip-text" translatable="yes">Filter by unit category</property>
                               </object>
                             </child>
                           </object>
@@ -138,7 +149,7 @@
                               <object class="AdwStatusPage" id="empty_status_page">
                                 <property name="icon-name">system-run-symbolic</property>
                                 <property name="title" translatable="yes">No Unit Selected</property>
-                                <property name="description" translatable="yes">Choose a systemd unit from the sidebar to inspect its state, cgroup v2 metrics, and journal logs.</property>
+                                <property name="description" translatable="yes">Select a systemd unit from the sidebar to inspect its state, sub-category, cgroup v2 metrics, and journal logs.</property>
                               </object>
                             </property>
                           </object>
@@ -159,7 +170,7 @@
                                     <property name="title" translatable="yes">Unit Details</property>
                                     <child>
                                       <object class="AdwActionRow" id="state_row">
-                                        <property name="title" translatable="yes">State</property>
+                                        <property name="title" translatable="yes">State &amp; Sub-Category</property>
                                         <property name="subtitle" translatable="yes">—</property>
                                         <property name="use-markup">False</property>
                                       </object>
@@ -203,17 +214,6 @@
                                     <child>
                                       <object class="GtkDropDown" id="severity_dropdown">
                                         <property name="tooltip-text" translatable="yes">Minimum log severity</property>
-                                        <property name="model">
-                                          <object class="GtkStringList">
-                                            <items>
-                                              <item translatable="yes">All Severities</item>
-                                              <item translatable="yes">Error Only</item>
-                                              <item translatable="yes">Warning and Above</item>
-                                              <item translatable="yes">Notice and Above</item>
-                                              <item translatable="yes">Info and Above</item>
-                                            </items>
-                                          </object>
-                                        </property>
                                       </object>
                                     </child>
                                     <child>
