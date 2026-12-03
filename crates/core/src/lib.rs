@@ -383,6 +383,77 @@ pub fn is_critical_unit(unit_name: &str, scope: UnitScope) -> bool {
     list.iter().any(|u| u.eq_ignore_ascii_case(unit_name))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UnitAction {
+    Start,
+    Stop,
+    Restart,
+    Reload,
+}
+
+impl UnitAction {
+    pub fn subcommand(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Stop => "stop",
+            Self::Restart => "restart",
+            Self::Reload => "reload",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Start => "Start",
+            Self::Stop => "Stop",
+            Self::Restart => "Restart",
+            Self::Reload => "Reload",
+        }
+    }
+
+    pub fn is_destructive(self) -> bool {
+        matches!(self, Self::Stop | Self::Restart)
+    }
+}
+
+pub fn run_unit_action(
+    scope: UnitScope,
+    unit_name: &str,
+    action: UnitAction,
+) -> Result<String, String> {
+    if action.is_destructive() && is_critical_unit(unit_name, scope) {
+        return Err(format!(
+            "Refusing to {} critical unit '{}' in {:?} scope",
+            action.subcommand(),
+            unit_name,
+            scope
+        ));
+    }
+
+    let mut cmd = Command::new("systemctl");
+    if scope == UnitScope::User {
+        cmd.arg("--user");
+    }
+    let output = cmd
+        .args([action.subcommand(), unit_name])
+        .output()
+        .map_err(|e| format!("failed to run systemctl {}: {e}", action.subcommand()))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!(
+                "systemctl {} failed with status {}",
+                action.subcommand(),
+                output.status
+            )
+        } else {
+            stderr
+        });
+    }
+
+    Ok(format!("{}d {}", action.label(), unit_name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
