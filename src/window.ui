@@ -21,7 +21,6 @@
                       <object class="AdwHeaderBar">
                         <child type="start">
                           <object class="GtkBox">
-                            <property name="spacing">4</property>
                             <style>
                               <class name="linked"/>
                             </style>
@@ -57,7 +56,7 @@
                         <property name="margin-bottom">6</property>
                         <child>
                           <object class="GtkSearchEntry" id="unit_search_entry">
-                            <property name="placeholder-text" translatable="yes">Filter units by name or description…</property>
+                            <property name="placeholder-text" translatable="yes">Search units, sub-categories, descriptions…</property>
                           </object>
                         </child>
                         <child>
@@ -67,7 +66,6 @@
                             <child>
                               <object class="GtkBox">
                                 <property name="orientation">horizontal</property>
-                                <property name="homogeneous">True</property>
                                 <style>
                                   <class name="linked"/>
                                 </style>
@@ -88,7 +86,7 @@
                             <child>
                               <object class="GtkDropDown" id="category_dropdown">
                                 <property name="hexpand">True</property>
-                                <property name="tooltip-text" translatable="yes">Filter by unit category</property>
+                                <property name="tooltip-text" translatable="yes">Filter by Category</property>
                               </object>
                             </child>
                           </object>
@@ -130,6 +128,35 @@
                   <object class="AdwToolbarView">
                     <child type="top">
                       <object class="AdwHeaderBar">
+                        <child type="start">
+                          <object class="GtkBox">
+                            <property name="tooltip-text" translatable="yes">Color Theme (Follows GNOME Accent Color)</property>
+                            <style>
+                              <class name="linked"/>
+                            </style>
+                            <child>
+                              <object class="GtkToggleButton" id="theme_system_btn">
+                                <property name="icon-name">preferences-desktop-appearance-symbolic</property>
+                                <property name="tooltip-text" translatable="yes">Follow System Theme</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkToggleButton" id="theme_light_btn">
+                                <property name="icon-name">weather-clear-symbolic</property>
+                                <property name="tooltip-text" translatable="yes">Light Theme</property>
+                                <property name="group">theme_system_btn</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkToggleButton" id="theme_dark_btn">
+                                <property name="icon-name">weather-clear-night-symbolic</property>
+                                <property name="tooltip-text" translatable="yes">Dark Theme</property>
+                                <property name="group">theme_system_btn</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
                         <child type="end">
                           <object class="GtkMenuButton">
                             <property name="primary">True</property>
@@ -149,7 +176,7 @@
                               <object class="AdwStatusPage" id="empty_status_page">
                                 <property name="icon-name">system-run-symbolic</property>
                                 <property name="title" translatable="yes">No Unit Selected</property>
-                                <property name="description" translatable="yes">Select a systemd unit from the sidebar to inspect its state, sub-category, cgroup v2 metrics, and journal logs.</property>
+                                <property name="description" translatable="yes">Select a systemd unit from the sidebar to inspect its category, sub-category, cgroup v2 metrics, and journal logs.</property>
                               </object>
                             </property>
                           </object>
@@ -170,7 +197,7 @@
                                     <property name="title" translatable="yes">Unit Details</property>
                                     <child>
                                       <object class="AdwActionRow" id="state_row">
-                                        <property name="title" translatable="yes">State &amp; Sub-Category</property>
+                                        <property name="title" translatable="yes">State and Category</property>
                                         <property name="subtitle" translatable="yes">—</property>
                                         <property name="use-markup">False</property>
                                       </object>

@@ -25,12 +25,45 @@ use std::time::Duration;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use gtk::{gio, glib};
+use gtk::{gdk, gio, glib};
 use unitwatch_core::{
     fetch_recent_journal, inspect_unit, list_units, matches_journal_filter,
-    stream_journal_follow, JournalEntry, LogSeverity, SystemdUnitEntry, UnitGroupBucket,
-    UnitScope,
+    stream_journal_follow, JournalEntry, LogSeverity, SystemdUnitEntry, UnitCategory,
+    UnitGroupBucket, UnitScope,
 };
+
+const ACCENT_PILL_CSS: &str = r#"
+.unit-pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.78em;
+    font-weight: 700;
+}
+.unit-pill-accent {
+    background-color: color-mix(in srgb, @accent_bg_color 18%, transparent);
+    color: @accent_color;
+}
+.unit-pill-success {
+    background-color: color-mix(in srgb, @success_bg_color 18%, transparent);
+    color: @success_color;
+}
+.unit-pill-error {
+    background-color: color-mix(in srgb, @error_bg_color 18%, transparent);
+    color: @error_color;
+}
+"#;
+
+fn install_accent_css() {
+    let provider = gtk::CssProvider::new();
+    provider.load_from_data(ACCENT_PILL_CSS);
+    if let Some(display) = gdk::Display::default() {
+        gtk::style_context_add_provider_for_display(
+            &display,
+            &provider,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+}
 
 fn format_bytes(bytes: u64) -> String {
     const KIB: f64 = 1024.0;
@@ -56,10 +89,7 @@ fn format_journal_line(entry: &JournalEntry) -> String {
         LogSeverity::Info => "INFO",
         LogSeverity::Debug => "DBG ",
     };
-    let pid_str = entry
-        .pid
-        .map(|p| format!("[{p}]"))
-        .unwrap_or_default();
+    let pid_str = entry.pid.map(|p| format!("[{p}]")).unwrap_or_default();
     let comm_str = entry
         .comm
         .as_deref()
@@ -89,11 +119,19 @@ mod imp {
         #[template_child]
         pub kind_all_btn: TemplateChild<gtk::ToggleButton>,
         #[template_child]
+        pub category_dropdown: TemplateChild<gtk::DropDown>,
+        #[template_child]
         pub failed_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub active_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub inactive_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub theme_system_btn: TemplateChild<gtk::ToggleButton>,
+        #[template_child]
+        pub theme_light_btn: TemplateChild<gtk::ToggleButton>,
+        #[template_child]
+        pub theme_dark_btn: TemplateChild<gtk::ToggleButton>,
         #[template_child]
         pub inspector_stack: TemplateChild<gtk::Stack>,
         #[template_child]
@@ -136,9 +174,13 @@ mod imp {
                 unit_search_entry: TemplateChild::default(),
                 kind_services_btn: TemplateChild::default(),
                 kind_all_btn: TemplateChild::default(),
+                category_dropdown: TemplateChild::default(),
                 failed_group: TemplateChild::default(),
                 active_group: TemplateChild::default(),
                 inactive_group: TemplateChild::default(),
+                theme_system_btn: TemplateChild::default(),
+                theme_light_btn: TemplateChild::default(),
+                theme_dark_btn: TemplateChild::default(),
                 inspector_stack: TemplateChild::default(),
                 meta_group: TemplateChild::default(),
                 state_row: TemplateChild::default(),
@@ -180,8 +222,21 @@ mod imp {
     impl ObjectImpl for UnitwatchWindow {
         fn constructed(&self) {
             self.parent_constructed();
+            install_accent_css();
             let obj = self.obj();
             self.inspector_stack.set_visible_child_name("empty");
+
+            let categories = gtk::StringList::new(&[
+                "All Categories",
+                "Session & Desktop",
+                "System & Daemons",
+                "Services",
+                "Sockets & Timers",
+                "Storage & Devices",
+                "Other Units",
+            ]);
+            self.category_dropdown.set_model(Some(&categories));
+            self.category_dropdown.set_selected(0);
 
             let severities = gtk::StringList::new(&[
                 "All Severities",
@@ -193,6 +248,22 @@ mod imp {
             self.severity_dropdown.set_model(Some(&severities));
             self.severity_dropdown.set_selected(0);
 
+            self.theme_system_btn.connect_toggled(|btn| {
+                if btn.is_active() {
+                    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::Default);
+                }
+            });
+            self.theme_light_btn.connect_toggled(|btn| {
+                if btn.is_active() {
+                    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
+                }
+            });
+            self.theme_dark_btn.connect_toggled(|btn| {
+                if btn.is_active() {
+                    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+                }
+            });
+
             self.refresh_button.connect_clicked(glib::clone!(
                 #[weak]
                 obj,
@@ -201,27 +272,18 @@ mod imp {
                 }
             ));
 
-            self.scope_user_btn.connect_toggled(glib::clone!(
-                #[weak]
-                obj,
-                move |btn| {
-                    if btn.is_active() {
-                        obj.stop_following();
-                        obj.reload_units();
+            for btn in [&*self.scope_user_btn, &*self.scope_system_btn] {
+                btn.connect_toggled(glib::clone!(
+                    #[weak]
+                    obj,
+                    move |b| {
+                        if b.is_active() {
+                            obj.stop_following();
+                            obj.reload_units();
+                        }
                     }
-                }
-            ));
-
-            self.scope_system_btn.connect_toggled(glib::clone!(
-                #[weak]
-                obj,
-                move |btn| {
-                    if btn.is_active() {
-                        obj.stop_following();
-                        obj.reload_units();
-                    }
-                }
-            ));
+                ));
+            }
 
             self.unit_search_entry.connect_search_changed(glib::clone!(
                 #[weak]
@@ -242,6 +304,14 @@ mod imp {
                     }
                 ));
             }
+
+            self.category_dropdown.connect_selected_notify(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.render_unit_groups();
+                }
+            ));
 
             self.log_follow_toggle.connect_toggled(glib::clone!(
                 #[weak]
@@ -318,6 +388,18 @@ impl UnitwatchWindow {
             UnitScope::System
         } else {
             UnitScope::User
+        }
+    }
+
+    fn selected_category(&self) -> Option<UnitCategory> {
+        match self.imp().category_dropdown.selected() {
+            1 => Some(UnitCategory::SessionDesktop),
+            2 => Some(UnitCategory::SystemDaemons),
+            3 => Some(UnitCategory::Services),
+            4 => Some(UnitCategory::SocketsTimers),
+            5 => Some(UnitCategory::StorageDevices),
+            6 => Some(UnitCategory::OtherUnits),
+            _ => None,
         }
     }
 
@@ -453,8 +535,10 @@ impl UnitwatchWindow {
 
     fn render_unit_groups(&self) {
         let imp = self.imp();
+        let scope = self.current_scope();
         let query = imp.unit_search_entry.text().trim().to_lowercase();
         let services_only = imp.kind_services_btn.is_active();
+        let selected_cat = self.selected_category();
 
         for row in imp.failed_rows.borrow_mut().drain(..) {
             imp.failed_group.remove(&row);
@@ -472,36 +556,43 @@ impl UnitwatchWindow {
         let mut inactive_n = 0usize;
 
         for entry in units.iter() {
-            if services_only && !entry.unit.ends_with(".service") {
+            let category = UnitCategory::classify(&entry.unit, scope);
+            let subcat = UnitCategory::subcategory(&entry.unit);
+
+            if services_only && selected_cat.is_none() && !entry.unit.ends_with(".service") {
                 continue;
+            }
+            if let Some(cat) = selected_cat {
+                if category != cat {
+                    continue;
+                }
             }
             if !query.is_empty()
                 && !entry.unit.to_lowercase().contains(&query)
                 && !entry.description.to_lowercase().contains(&query)
+                && !subcat.to_lowercase().contains(&query)
+                && !category.label().to_lowercase().contains(&query)
             {
                 continue;
             }
 
             let row = adw::ActionRow::builder()
                 .title(&entry.unit)
-                .subtitle(&format!(
-                    "{} ({}) - {}",
-                    entry.active, entry.sub, entry.description
-                ))
+                .subtitle(&format!("{} • {}", subcat, entry.description))
                 .subtitle_lines(1)
                 .use_markup(false)
                 .activatable(true)
                 .build();
 
-            let (badge_text, badge_class) = match entry.bucket() {
-                UnitGroupBucket::Failed => ("Failed", "error"),
-                UnitGroupBucket::Active => ("Active", "success"),
-                UnitGroupBucket::Inactive => ("Inactive", "accent"),
+            let (badge_text, pill_class) = match entry.bucket() {
+                UnitGroupBucket::Failed => ("Failed", "unit-pill-error"),
+                UnitGroupBucket::Active => ("Active", "unit-pill-success"),
+                UnitGroupBucket::Inactive => ("Inactive", "unit-pill-accent"),
             };
 
             let badge = gtk::Label::new(Some(badge_text));
-            badge.add_css_class("caption-heading");
-            badge.add_css_class(badge_class);
+            badge.add_css_class("unit-pill");
+            badge.add_css_class(pill_class);
             badge.set_valign(gtk::Align::Center);
             row.add_suffix(&badge);
 
@@ -549,6 +640,8 @@ impl UnitwatchWindow {
         self.imp().meta_group.set_title(unit_name);
 
         let scope = self.current_scope();
+        let category = UnitCategory::classify(unit_name, scope);
+        let subcat = UnitCategory::subcategory(unit_name);
         let target = unit_name.to_string();
         let window = self.clone();
 
@@ -567,8 +660,12 @@ impl UnitwatchWindow {
             match details_res {
                 Ok((props, cgroup)) => {
                     imp.state_row.set_subtitle(&format!(
-                        "{} / {} — {}",
-                        props.active_state, props.sub_state, props.description
+                        "{} ({}) | {} › {} — {}",
+                        props.active_state,
+                        props.sub_state,
+                        category.label(),
+                        subcat,
+                        props.description
                     ));
                     let mem = cgroup
                         .memory_current_bytes

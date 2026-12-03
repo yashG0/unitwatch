@@ -31,6 +31,8 @@ pub enum UnitCategory {
     SessionDesktop,
     SystemDaemons,
     Services,
+    SocketsTimers,
+    StorageDevices,
     OtherUnits,
 }
 
@@ -40,6 +42,8 @@ impl UnitCategory {
             Self::SessionDesktop => "Session & Desktop",
             Self::SystemDaemons => "System & Daemons",
             Self::Services => "Services",
+            Self::SocketsTimers => "Sockets & Timers",
+            Self::StorageDevices => "Storage & Devices",
             Self::OtherUnits => "Other Units",
         }
     }
@@ -53,21 +57,21 @@ impl UnitCategory {
             || name.contains("xdg")
             || name.contains("at-spi")
             || name.contains("dbus")
-            || name.contains("waybar")
             || name.contains("mutter")
             || name.contains("gdm")
             || name.contains("sddm")
         {
             Self::SessionDesktop
+        } else if name.ends_with(".socket") || name.ends_with(".timer") {
+            Self::SocketsTimers
+        } else if name.ends_with(".device") || name.ends_with(".mount") || name.ends_with(".swap") {
+            Self::StorageDevices
         } else if scope == UnitScope::System
             && (name.starts_with("systemd-")
                 || name.contains("journald")
                 || name.contains("logind")
                 || name.contains("udevd")
-                || name.contains("network")
-                || name.ends_with(".mount")
-                || name.ends_with(".slice")
-                || name.ends_with(".target"))
+                || name.contains("network"))
         {
             Self::SystemDaemons
         } else if name.ends_with(".service") {
@@ -87,16 +91,16 @@ impl UnitCategory {
             "Desktop & Session"
         } else if name.contains("journal") || name.contains("logind") || name.contains("udevd") {
             "systemd Core"
-        } else if name.ends_with(".mount") || name.contains("fs") || name.contains("disk") {
-            "Mounts & Storage"
+        } else if name.ends_with(".mount") || name.ends_with(".device") || name.contains("disk") {
+            "Mounts & Hardware"
         } else if name.ends_with(".socket") {
             "Socket Activation"
         } else if name.ends_with(".timer") {
-            "Timers"
+            "Scheduled Timer"
         } else if name.ends_with(".service") {
             "Background Service"
         } else {
-            "Unit"
+            "System Unit"
         }
     }
 }
