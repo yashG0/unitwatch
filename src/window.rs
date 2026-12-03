@@ -551,13 +551,14 @@ impl UnitwatchWindow {
                 continue;
             }
 
-            let row = adw::ActionRow::builder()
-                .title(&entry.unit)
-                .subtitle(&format!("{} • {}", subcat, entry.description))
-                .subtitle_lines(1)
-                .use_markup(false)
-                .activatable(true)
-                .build();
+           let row = adw::ActionRow::builder()
+    .title(&entry.unit)
+    .title_lines(1)
+    .subtitle(&format!("{} • {}", subcat, entry.description))
+    .subtitle_lines(1)
+    .use_markup(false)
+    .activatable(true)
+    .build();
 
             let (badge_text, pill_class) = match entry.bucket() {
                 UnitGroupBucket::Failed => ("Failed", "unit-pill-error"),
