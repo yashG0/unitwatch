@@ -1,0 +1,248 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub const CRITICAL_USER_UNITS: &[&str] = &[
+    "dbus.service",
+    "dbus-broker.service",
+    "pipewire.service",
+    "pipewire-pulse.service",
+    "wireplumber.service",
+    "gnome-session-manager.service",
+];
+
+pub const CRITICAL_SYSTEM_UNITS: &[&str] = &[
+    "dbus.service",
+    "dbus-broker.service",
+    "systemd-journald.service",
+    "systemd-logind.service",
+    "systemd-udevd.service",
+    "gdm.service",
+    "sddm.service",
+    "lightdm.service",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UnitScope {
+    User,
+    System,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UnitGroupBucket {
+    Failed,
+    Active,
+    Inactive,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SystemdUnitEntry {
+    pub unit: String,
+    pub load: String,
+    pub active: String,
+    pub sub: String,
+    pub description: String,
+}
+
+impl SystemdUnitEntry {
+    pub fn bucket(&self) -> UnitGroupBucket {
+        if self.active.eq_ignore_ascii_case("failed") || self.sub.eq_ignore_ascii_case("failed") {
+            UnitGroupBucket::Failed
+        } else if self.active.eq_ignore_ascii_case("active")
+            || self.active.eq_ignore_ascii_case("activating")
+            || self.active.eq_ignore_ascii_case("reloading")
+        {
+            UnitGroupBucket::Active
+        } else {
+            UnitGroupBucket::Inactive
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct UnitProperties {
+    pub active_state: String,
+    pub sub_state: String,
+    pub main_pid: u32,
+    pub control_group: String,
+    pub fragment_path: Option<PathBuf>,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct CgroupMetrics {
+    pub memory_current_bytes: Option<u64>,
+    pub cpu_usage_usec: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum LogSeverity {
+    Error = 3,
+    Warning = 4,
+    Notice = 5,
+    Info = 6,
+    Debug = 7,
+}
+
+impl LogSeverity {
+    pub fn from_priority_str(raw: Option<&str>) -> Self {
+        match raw.and_then(|s| s.trim().parse::<u8>().ok()).unwrap_or(6) {
+            0..=3 => Self::Error,
+            4 => Self::Warning,
+            5 => Self::Notice,
+            6 => Self::Info,
+            _ => Self::Debug,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalEntry {
+    pub cursor: Option<String>,
+    pub realtime_usec: Option<u64>,
+    pub pid: Option<u32>,
+    pub comm: Option<String>,
+    pub unit: Option<String>,
+    pub user_unit: Option<String>,
+    pub severity: LogSeverity,
+    pub message: String,
+}
+
+pub fn parse_units_json(raw: &str) -> Result<Vec<SystemdUnitEntry>, serde_json::Error> {
+    serde_json::from_str(raw)
+}
+
+pub fn parse_unit_show_properties(raw: &str) -> UnitProperties {
+    let mut props = UnitProperties::default();
+    for line in raw.lines() {
+        let Some((key, val)) = line.split_once('=') else {
+            continue;
+        };
+        let val = val.trim();
+        match key.trim() {
+            "ActiveState" => props.active_state = val.to_string(),
+            "SubState" => props.sub_state = val.to_string(),
+            "MainPID" => props.main_pid = val.parse().unwrap_or(0),
+            "ControlGroup" => props.control_group = val.to_string(),
+            "FragmentPath" => {
+                if !val.is_empty() {
+                    props.fragment_path = Some(PathBuf::from(val));
+                }
+            }
+            "Description" => props.description = val.to_string(),
+            _ => {}
+        }
+    }
+    props
+}
+
+pub fn read_cgroup_metrics_from_root(cgroup_root: &Path, control_group: &str) -> CgroupMetrics {
+    let trimmed = control_group.trim_start_matches('/');
+    if trimmed.is_empty() {
+        return CgroupMetrics::default();
+    }
+    let dir = cgroup_root.join(trimmed);
+
+    let memory_current_bytes = fs::read_to_string(dir.join("memory.current"))
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok());
+
+    let cpu_usage_usec = fs::read_to_string(dir.join("cpu.stat")).ok().and_then(|s| {
+        s.lines().find_map(|line| {
+            let mut parts = line.split_whitespace();
+            if parts.next()? == "usage_usec" {
+                parts.next()?.parse::<u64>().ok()
+            } else {
+                None
+            }
+        })
+    });
+
+    CgroupMetrics {
+        memory_current_bytes,
+        cpu_usage_usec,
+    }
+}
+
+pub fn parse_journal_jsonl_line(line: &str) -> Option<JournalEntry> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let val: serde_json::Value = serde_json::from_str(trimmed).ok()?;
+    let obj = val.as_object()?;
+
+    let get_str = |k: &str| -> Option<String> {
+        obj.get(k).and_then(|v| match v {
+            serde_json::Value::String(s) => Some(s.clone()),
+            serde_json::Value::Number(n) => Some(n.to_string()),
+            _ => None,
+        })
+    };
+
+    let message = obj
+        .get("MESSAGE")
+        .map(|v| match v {
+            serde_json::Value::String(s) => s.clone(),
+            serde_json::Value::Array(arr) => {
+                let bytes: Vec<u8> = arr
+                    .iter()
+                    .filter_map(|n| n.as_u64().map(|b| b as u8))
+                    .collect();
+                String::from_utf8_lossy(&bytes).into_owned()
+            }
+            other => other.to_string(),
+        })
+        .unwrap_or_default();
+
+    let priority_raw = get_str("PRIORITY");
+    let realtime_usec = get_str("__REALTIME_TIMESTAMP").and_then(|s| s.parse::<u64>().ok());
+    let pid = get_str("_PID").and_then(|s| s.parse::<u32>().ok());
+
+    Some(JournalEntry {
+        cursor: get_str("__CURSOR"),
+        realtime_usec,
+        pid,
+        comm: get_str("_COMM"),
+        unit: get_str("_SYSTEMD_UNIT"),
+        user_unit: get_str("_SYSTEMD_USER_UNIT"),
+        severity: LogSeverity::from_priority_str(priority_raw.as_deref()),
+        message,
+    })
+}
+
+pub fn is_critical_unit(unit_name: &str, scope: UnitScope) -> bool {
+    let list = match scope {
+        UnitScope::User => CRITICAL_USER_UNITS,
+        UnitScope::System => CRITICAL_SYSTEM_UNITS,
+    };
+    list.iter().any(|u| u.eq_ignore_ascii_case(unit_name))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_live_user_units_fixture() {
+        let raw = include_str!("../tests/fixtures/user_units.json");
+        let units = parse_units_json(raw).expect("valid units json");
+        assert!(!units.is_empty());
+        assert!(units.iter().all(|u| !u.unit.is_empty()));
+    }
+
+    #[test]
+    fn parses_live_journal_fixture_and_severity() {
+        let raw = include_str!("../tests/fixtures/user_journal.jsonl");
+        let parsed: Vec<JournalEntry> = raw.lines().filter_map(parse_journal_jsonl_line).collect();
+        assert!(!parsed.is_empty());
+        assert!(parsed.iter().any(|e| e.severity == LogSeverity::Warning));
+    }
+
+    #[test]
+    fn blocks_critical_units_for_destructive_actions() {
+        assert!(is_critical_unit("dbus.service", UnitScope::User));
+        assert!(is_critical_unit("systemd-journald.service", UnitScope::System));
+        assert!(!is_critical_unit("ollama.service", UnitScope::User));
+    }
+}
