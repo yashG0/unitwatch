@@ -3,29 +3,165 @@
   <requires lib="gtk" version="4.0"/>
   <requires lib="Adw" version="1.0"/>
   <template class="UnitwatchWindow" parent="AdwApplicationWindow">
-    <property name="title" translatable="yes">Unitwatch</property>
-    <property name="default-width">800</property>
-    <property name="default-height">600</property>
+    <property name="title" translatable="yes">UnitWatch</property>
+    <property name="default-width">1040</property>
+    <property name="default-height">680</property>
     <property name="content">
-      <object class="AdwToolbarView">
-        <child type="top">
-          <object class="AdwHeaderBar">
-            <child type="end">
-              <object class="GtkMenuButton">
-                <property name="primary">True</property>
-                <property name="icon-name">open-menu-symbolic</property>
-                <property name="tooltip-text" translatable="yes">Main Menu</property>
-                <property name="menu-model">primary_menu</property>
+      <object class="AdwToastOverlay" id="toast_overlay">
+        <property name="child">
+          <object class="AdwNavigationSplitView" id="split_view">
+            <property name="min-sidebar-width">310</property>
+            <property name="max-sidebar-width">420</property>
+            <property name="sidebar">
+              <object class="AdwNavigationPage" id="sidebar_page">
+                <property name="title" translatable="yes">Units</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar">
+                        <child type="start">
+                          <object class="GtkBox">
+                            <property name="spacing">4</property>
+                            <child>
+                              <object class="GtkToggleButton" id="scope_user_btn">
+                                <property name="label" translatable="yes">User</property>
+                                <property name="active">True</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="GtkToggleButton" id="scope_system_btn">
+                                <property name="label" translatable="yes">System</property>
+                                <property name="group">scope_user_btn</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child type="end">
+                          <object class="GtkButton" id="refresh_button">
+                            <property name="icon-name">view-refresh-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Refresh Units</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <child type="top">
+                      <object class="GtkSearchEntry" id="unit_search_entry">
+                        <property name="placeholder-text" translatable="yes">Filter units by name or description…</property>
+                        <property name="margin-start">8</property>
+                        <property name="margin-end">8</property>
+                        <property name="margin-top">6</property>
+                        <property name="margin-bottom">6</property>
+                      </object>
+                    </child>
+                    <property name="content">
+                      <object class="GtkScrolledWindow">
+                        <property name="vexpand">True</property>
+                        <child>
+                          <object class="AdwPreferencesPage">
+                            <child>
+                              <object class="AdwPreferencesGroup" id="failed_group">
+                                <property name="title" translatable="yes">Failed</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPreferencesGroup" id="active_group">
+                                <property name="title" translatable="yes">Active</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPreferencesGroup" id="inactive_group">
+                                <property name="title" translatable="yes">Inactive</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
               </object>
-            </child>
-          </object>
-        </child>
-        <property name="content">
-          <object class="GtkLabel" id="label">
-            <property name="label" translatable="yes">Hello, World!</property>
-            <style>
-              <class name="title-1"/>
-            </style>
+            </property>
+            <property name="content">
+              <object class="AdwNavigationPage" id="content_page">
+                <property name="title" translatable="yes">Inspector</property>
+                <property name="child">
+                  <object class="AdwToolbarView">
+                    <child type="top">
+                      <object class="AdwHeaderBar">
+                        <child type="end">
+                          <object class="GtkMenuButton">
+                            <property name="primary">True</property>
+                            <property name="icon-name">open-menu-symbolic</property>
+                            <property name="tooltip-text" translatable="yes">Main Menu</property>
+                            <property name="menu-model">primary_menu</property>
+                          </object>
+                        </child>
+                      </object>
+                    </child>
+                    <property name="content">
+                      <object class="GtkBox">
+                        <property name="orientation">vertical</property>
+                        <property name="spacing">8</property>
+                        <property name="margin-start">12</property>
+                        <property name="margin-end">12</property>
+                        <property name="margin-top">12</property>
+                        <property name="margin-bottom">12</property>
+                        <child>
+                          <object class="AdwPreferencesGroup" id="meta_group">
+                            <property name="title" translatable="yes">Select a Unit</property>
+                            <child>
+                              <object class="AdwActionRow" id="state_row">
+                                <property name="title" translatable="yes">State</property>
+                                <property name="subtitle" translatable="yes">—</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="pid_cgroup_row">
+                                <property name="title" translatable="yes">PID &amp; Cgroup Metrics</property>
+                                <property name="subtitle" translatable="yes">—</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwActionRow" id="fragment_row">
+                                <property name="title" translatable="yes">Unit File &amp; Cgroup Path</property>
+                                <property name="subtitle" translatable="yes">—</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkLabel">
+                            <property name="label" translatable="yes">Recent Journal Entries</property>
+                            <property name="xalign">0</property>
+                            <style>
+                              <class name="heading"/>
+                            </style>
+                          </object>
+                        </child>
+                        <child>
+                          <object class="GtkScrolledWindow">
+                            <property name="vexpand">True</property>
+                            <property name="hexpand">True</property>
+                            <property name="has-frame">True</property>
+                            <child>
+                              <object class="GtkTextView" id="log_view">
+                                <property name="editable">False</property>
+                                <property name="monospace">True</property>
+                                <property name="wrap-mode">word-char</property>
+                                <property name="left-margin">10</property>
+                                <property name="right-margin">10</property>
+                                <property name="top-margin">8</property>
+                                <property name="bottom-margin">8</property>
+                              </object>
+                            </child>
+                          </object>
+                        </child>
+                      </object>
+                    </property>
+                  </object>
+                </property>
+              </object>
+            </property>
           </object>
         </property>
       </object>

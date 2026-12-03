@@ -3,95 +3,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-
-pub fn list_units(scope: UnitScope) -> Result<Vec<SystemdUnitEntry>, String> {
-    let mut cmd = Command::new("systemctl");
-    if scope == UnitScope::User {
-        cmd.arg("--user");
-    }
-    let output = cmd
-        .args(["list-units", "--all", "--output=json"])
-        .output()
-        .map_err(|e| format!("failed to run systemctl: {e}"))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("systemctl exited with status {}", output.status)
-        } else {
-            stderr
-        });
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    parse_units_json(&stdout).map_err(|e| format!("failed to parse systemctl JSON: {e}"))
-}
-
-pub fn inspect_unit(scope: UnitScope, unit_name: &str) -> Result<(UnitProperties, CgroupMetrics), String> {
-    let mut cmd = Command::new("systemctl");
-    if scope == UnitScope::User {
-        cmd.arg("--user");
-    }
-    let output = cmd
-        .args([
-            "show",
-            "-p",
-            "ActiveState,SubState,MainPID,ControlGroup,FragmentPath,Description",
-            unit_name,
-        ])
-        .output()
-        .map_err(|e| format!("failed to run systemctl show: {e}"))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("systemctl show failed with status {}", output.status)
-        } else {
-            stderr
-        });
-    }
-
-    let props = parse_unit_show_properties(&String::from_utf8_lossy(&output.stdout));
-    let cgroup = read_cgroup_metrics_from_root(Path::new("/sys/fs/cgroup"), &props.control_group);
-    Ok((props, cgroup))
-}
-
-pub fn fetch_recent_journal(
-    scope: UnitScope,
-    unit_name: &str,
-    limit: usize,
-) -> Result<Vec<JournalEntry>, String> {
-    let mut cmd = Command::new("journalctl");
-    if scope == UnitScope::User {
-        cmd.arg("--user");
-    }
-    let output = cmd
-        .args([
-            "-u",
-            unit_name,
-            "-n",
-            &limit.to_string(),
-            "-o",
-            "json",
-            "--no-pager",
-        ])
-        .output()
-        .map_err(|e| format!("failed to run journalctl: {e}"))?;
-
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        return Err(if stderr.is_empty() {
-            format!("journalctl exited with status {}", output.status)
-        } else {
-            stderr
-        });
-    }
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(stdout.lines().filter_map(parse_journal_jsonl_line).collect())
-}
-
-
 pub const CRITICAL_USER_UNITS: &[&str] = &[
     "dbus.service",
     "dbus-broker.service",
@@ -196,6 +107,96 @@ pub struct JournalEntry {
     pub user_unit: Option<String>,
     pub severity: LogSeverity,
     pub message: String,
+}
+
+pub fn list_units(scope: UnitScope) -> Result<Vec<SystemdUnitEntry>, String> {
+    let mut cmd = Command::new("systemctl");
+    if scope == UnitScope::User {
+        cmd.arg("--user");
+    }
+    let output = cmd
+        .args(["list-units", "--all", "--output=json"])
+        .output()
+        .map_err(|e| format!("failed to run systemctl: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("systemctl exited with status {}", output.status)
+        } else {
+            stderr
+        });
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    parse_units_json(&stdout).map_err(|e| format!("failed to parse systemctl JSON: {e}"))
+}
+
+pub fn inspect_unit(
+    scope: UnitScope,
+    unit_name: &str,
+) -> Result<(UnitProperties, CgroupMetrics), String> {
+    let mut cmd = Command::new("systemctl");
+    if scope == UnitScope::User {
+        cmd.arg("--user");
+    }
+    let output = cmd
+        .args([
+            "show",
+            "-p",
+            "ActiveState,SubState,MainPID,ControlGroup,FragmentPath,Description",
+            unit_name,
+        ])
+        .output()
+        .map_err(|e| format!("failed to run systemctl show: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("systemctl show failed with status {}", output.status)
+        } else {
+            stderr
+        });
+    }
+
+    let props = parse_unit_show_properties(&String::from_utf8_lossy(&output.stdout));
+    let cgroup = read_cgroup_metrics_from_root(Path::new("/sys/fs/cgroup"), &props.control_group);
+    Ok((props, cgroup))
+}
+
+pub fn fetch_recent_journal(
+    scope: UnitScope,
+    unit_name: &str,
+    limit: usize,
+) -> Result<Vec<JournalEntry>, String> {
+    let mut cmd = Command::new("journalctl");
+    if scope == UnitScope::User {
+        cmd.arg("--user");
+    }
+    let output = cmd
+        .args([
+            "-u",
+            unit_name,
+            "-n",
+            &limit.to_string(),
+            "-o",
+            "json",
+            "--no-pager",
+        ])
+        .output()
+        .map_err(|e| format!("failed to run journalctl: {e}"))?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(if stderr.is_empty() {
+            format!("journalctl exited with status {}", output.status)
+        } else {
+            stderr
+        });
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    Ok(stdout.lines().filter_map(parse_journal_jsonl_line).collect())
 }
 
 pub fn parse_units_json(raw: &str) -> Result<Vec<SystemdUnitEntry>, serde_json::Error> {
