@@ -551,7 +551,7 @@ impl UnitwatchWindow {
                 continue;
             }
 
-           let row = adw::ActionRow::builder()
+let row = adw::ActionRow::builder()
     .title(&entry.unit)
     .title_lines(1)
     .subtitle(&format!("{} • {}", subcat, entry.description))
