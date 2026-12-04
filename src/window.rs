@@ -27,9 +27,9 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use unitwatch_core::{
-    fetch_recent_journal, inspect_unit, list_units, matches_journal_filter,
-    stream_journal_follow, JournalEntry, LogSeverity, SystemdUnitEntry, UnitCategory,
-    UnitGroupBucket, UnitScope,
+    fetch_recent_journal, inspect_unit, is_critical_unit, list_units, matches_journal_filter,
+    run_unit_action, stream_journal_follow, JournalEntry, LogSeverity, SystemdUnitEntry,
+    UnitAction, UnitCategory, UnitGroupBucket, UnitScope,
 };
 
 const ACCENT_PILL_CSS: &str = r#"
@@ -137,6 +137,14 @@ mod imp {
         #[template_child]
         pub fragment_row: TemplateChild<adw::ActionRow>,
         #[template_child]
+        pub start_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub stop_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub restart_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub reload_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub log_follow_toggle: TemplateChild<gtk::ToggleButton>,
         #[template_child]
         pub severity_dropdown: TemplateChild<gtk::DropDown>,
@@ -177,6 +185,10 @@ mod imp {
                 state_row: TemplateChild::default(),
                 pid_cgroup_row: TemplateChild::default(),
                 fragment_row: TemplateChild::default(),
+                start_button: TemplateChild::default(),
+                stop_button: TemplateChild::default(),
+                restart_button: TemplateChild::default(),
+                reload_button: TemplateChild::default(),
                 log_follow_toggle: TemplateChild::default(),
                 severity_dropdown: TemplateChild::default(),
                 log_search_entry: TemplateChild::default(),
@@ -288,6 +300,38 @@ mod imp {
                 }
             ));
 
+            self.start_button.connect_clicked(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.trigger_unit_action(UnitAction::Start);
+                }
+            ));
+
+            self.stop_button.connect_clicked(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.trigger_unit_action(UnitAction::Stop);
+                }
+            ));
+
+            self.restart_button.connect_clicked(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.trigger_unit_action(UnitAction::Restart);
+                }
+            ));
+
+            self.reload_button.connect_clicked(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    obj.trigger_unit_action(UnitAction::Reload);
+                }
+            ));
+
             self.log_follow_toggle.connect_toggled(glib::clone!(
                 #[weak]
                 obj,
@@ -386,6 +430,96 @@ impl UnitwatchWindow {
             4 => Some(LogSeverity::Info),
             _ => None,
         }
+    }
+
+    fn sync_action_buttons(&self, unit_name: Option<&str>, scope: UnitScope) {
+        let imp = self.imp();
+        let Some(name) = unit_name else {
+            imp.start_button.set_sensitive(false);
+            imp.stop_button.set_sensitive(false);
+            imp.restart_button.set_sensitive(false);
+            imp.reload_button.set_sensitive(false);
+            return;
+        };
+
+        let critical = is_critical_unit(name, scope);
+        imp.start_button.set_sensitive(true);
+        imp.reload_button.set_sensitive(true);
+        imp.stop_button.set_sensitive(!critical);
+        imp.restart_button.set_sensitive(!critical);
+
+        let guard_tooltip = if critical {
+            Some("Protected critical unit")
+        } else {
+            None
+        };
+        imp.stop_button.set_tooltip_text(guard_tooltip);
+        imp.restart_button.set_tooltip_text(guard_tooltip);
+    }
+
+    fn trigger_unit_action(&self, action: UnitAction) {
+        let Some(unit_name) = self.imp().selected_unit.borrow().clone() else {
+            return;
+        };
+        let scope = self.current_scope();
+
+        if action.is_destructive() && is_critical_unit(&unit_name, scope) {
+            self.imp().toast_overlay.add_toast(adw::Toast::new(&format!(
+                "Refusing to {} critical unit '{unit_name}'",
+                action.subcommand()
+            )));
+            return;
+        }
+
+        if action.is_destructive() {
+            let dialog = adw::AlertDialog::builder()
+                .heading(&format!("{} {}?", action.label(), unit_name))
+                .body(&format!(
+                    "Run systemctl {} on '{}' in {:?} scope?",
+                    action.subcommand(),
+                    unit_name,
+                    scope
+                ))
+                .build();
+            dialog.add_response("cancel", "Cancel");
+            dialog.add_response("confirm", action.label());
+            dialog.set_response_appearance("confirm", adw::ResponseAppearance::Destructive);
+            dialog.set_default_response(Some("cancel"));
+            dialog.set_close_response("cancel");
+
+            let window = self.clone();
+            dialog.connect_response(None, move |_, resp| {
+                if resp == "confirm" {
+                    window.execute_unit_action(scope, unit_name.clone(), action);
+                }
+            });
+            dialog.present(Some(self));
+        } else {
+            self.execute_unit_action(scope, unit_name, action);
+        }
+    }
+
+    fn execute_unit_action(&self, scope: UnitScope, unit_name: String, action: UnitAction) {
+        let window = self.clone();
+        let target = unit_name.clone();
+        let handle = gio::spawn_blocking(move || run_unit_action(scope, &target, action));
+
+        glib::spawn_future_local(async move {
+            let Ok(res) = handle.await else {
+                return;
+            };
+            let imp = window.imp();
+            match res {
+                Ok(msg) => {
+                    imp.toast_overlay.add_toast(adw::Toast::new(&msg));
+                    window.reload_units();
+                    window.select_unit(&unit_name);
+                }
+                Err(err) => {
+                    imp.toast_overlay.add_toast(adw::Toast::new(&err));
+                }
+            }
+        });
     }
 
     fn stop_following(&self) {
@@ -612,10 +746,11 @@ impl UnitwatchWindow {
         self.imp().log_follow_toggle.set_active(false);
         self.imp().inspector_stack.set_visible_child_name("details");
 
+        let scope = self.current_scope();
         *self.imp().selected_unit.borrow_mut() = Some(unit_name.to_string());
         self.imp().meta_group.set_title(unit_name);
+        self.sync_action_buttons(Some(unit_name), scope);
 
-        let scope = self.current_scope();
         let category = UnitCategory::classify(unit_name, scope);
         let subcat = UnitCategory::subcategory(unit_name);
         let target = unit_name.to_string();
