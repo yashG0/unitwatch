@@ -190,6 +190,40 @@
                                   </object>
                                 </child>
                                 <child>
+                                      <object class="GtkBox">
+                                        <property name="orientation">horizontal</property>
+                                        <property name="spacing">6</property>
+                                        <property name="margin-top">8</property>
+                                        <child>
+                                          <object class="GtkButton" id="start_button">
+                                            <property name="label" translatable="yes">Start</property>
+                                            <property name="sensitive">False</property>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkButton" id="stop_button">
+                                            <property name="label" translatable="yes">Stop</property>
+                                            <property name="sensitive">False</property>
+                                            <style>
+                                              <class name="destructive-action"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkButton" id="restart_button">
+                                            <property name="label" translatable="yes">Restart</property>
+                                            <property name="sensitive">False</property>
+                                          </object>
+                                        </child>
+                                        <child>
+                                          <object class="GtkButton" id="reload_button">
+                                            <property name="label" translatable="yes">Reload</property>
+                                            <property name="sensitive">False</property>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
+                                <child>
                                   <object class="GtkBox">
                                     <property name="orientation">horizontal</property>
                                     <property name="spacing">8</property>
