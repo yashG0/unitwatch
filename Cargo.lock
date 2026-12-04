@@ -844,7 +844,7 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
 name = "unitwatch"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "gettext-rs",
  "gtk4",
@@ -854,7 +854,7 @@ dependencies = [
 
 [[package]]
 name = "unitwatch-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",

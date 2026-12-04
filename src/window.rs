@@ -18,7 +18,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -27,10 +28,12 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gdk, gio, glib};
 use unitwatch_core::{
-    fetch_recent_journal, inspect_unit, is_critical_unit, list_units, matches_journal_filter,
-    run_unit_action, stream_journal_follow, JournalEntry, LogSeverity, SystemdUnitEntry,
-    UnitAction, UnitCategory, UnitGroupBucket, UnitScope,
+    fetch_recent_journal, inspect_unit, is_critical_unit, kill_shared_child, list_units,
+    matches_journal_filter, run_unit_action, stream_journal_follow, JournalEntry, LogSeverity,
+    SharedChild, SystemdUnitEntry, UnitAction, UnitCategory, UnitGroupBucket, UnitScope,
 };
+
+const MAX_JOURNAL_ENTRIES: usize = 5_000;
 
 const ACCENT_PILL_CSS: &str = r#"
 .unit-pill {
@@ -52,6 +55,12 @@ const ACCENT_PILL_CSS: &str = r#"
     color: @error_color;
 }
 "#;
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct ActiveLogFilter {
+    min_severity: Option<LogSeverity>,
+    query: String,
+}
 
 fn install_accent_css() {
     let provider = gtk::CssProvider::new();
@@ -81,7 +90,20 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
+fn format_timestamp_hms(realtime_usec: Option<u64>) -> String {
+    let Some(usec) = realtime_usec else {
+        return "--:--:--".to_string();
+    };
+    let secs = (usec / 1_000_000) as i64;
+    glib::DateTime::from_unix_local(secs)
+        .ok()
+        .and_then(|dt| dt.format("%H:%M:%S").ok())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "--:--:--".to_string())
+}
+
 fn format_journal_line(entry: &JournalEntry) -> String {
+    let ts = format_timestamp_hms(entry.realtime_usec);
     let sev = match entry.severity {
         LogSeverity::Error => "ERR ",
         LogSeverity::Warning => "WARN",
@@ -95,7 +117,14 @@ fn format_journal_line(entry: &JournalEntry) -> String {
         .as_deref()
         .map(|c| format!(" {c}"))
         .unwrap_or_default();
-    format!("[{sev}]{pid_str}{comm_str}: {}", entry.message)
+    format!("{ts} [{sev}]{pid_str}{comm_str}: {}", entry.message)
+}
+
+fn push_bounded_entry(ring: &mut VecDeque<JournalEntry>, entry: JournalEntry) {
+    if ring.len() >= MAX_JOURNAL_ENTRIES {
+        ring.pop_front();
+    }
+    ring.push_back(entry);
 }
 
 mod imp {
@@ -160,9 +189,12 @@ mod imp {
         pub active_rows: RefCell<Vec<adw::ActionRow>>,
         pub inactive_rows: RefCell<Vec<adw::ActionRow>>,
         pub selected_unit: RefCell<Option<String>>,
-        pub entries: RefCell<Vec<JournalEntry>>,
+        pub selection_seq: Cell<u64>,
+        pub entries: RefCell<VecDeque<JournalEntry>>,
         pub pending_entries: Arc<Mutex<Vec<JournalEntry>>>,
         pub follow_stop_flag: RefCell<Option<Arc<AtomicBool>>>,
+        pub follow_child: SharedChild,
+        pub rendered_filter: RefCell<Option<ActiveLogFilter>>,
         pub drain_timer: RefCell<Option<glib::SourceId>>,
     }
 
@@ -199,9 +231,12 @@ mod imp {
                 active_rows: RefCell::new(Vec::new()),
                 inactive_rows: RefCell::new(Vec::new()),
                 selected_unit: RefCell::new(None),
-                entries: RefCell::new(Vec::new()),
+                selection_seq: Cell::new(0),
+                entries: RefCell::new(VecDeque::new()),
                 pending_entries: Arc::new(Mutex::new(Vec::new())),
                 follow_stop_flag: RefCell::new(None),
+                follow_child: Arc::new(Mutex::new(None)),
+                rendered_filter: RefCell::new(None),
                 drain_timer: RefCell::new(None),
             }
         }
@@ -228,6 +263,7 @@ mod imp {
             install_accent_css();
             let obj = self.obj();
             self.inspector_stack.set_visible_child_name("empty");
+            obj.sync_action_buttons(None, UnitScope::User);
 
             let categories = gtk::StringList::new(&[
                 "All Categories",
@@ -266,6 +302,13 @@ mod imp {
                     move |b| {
                         if b.is_active() {
                             obj.stop_following();
+                            obj.imp().log_follow_toggle.set_active(false);
+                            *obj.imp().selected_unit.borrow_mut() = None;
+                            obj.imp()
+                                .selection_seq
+                                .set(obj.imp().selection_seq.get() + 1);
+                            obj.imp().inspector_stack.set_visible_child_name("empty");
+                            obj.sync_action_buttons(None, obj.current_scope());
                             obj.reload_units();
                         }
                     }
@@ -348,6 +391,7 @@ mod imp {
                 #[weak]
                 obj,
                 move |_| {
+                    *obj.imp().rendered_filter.borrow_mut() = None;
                     obj.render_filtered_logs(false);
                 }
             ));
@@ -356,6 +400,7 @@ mod imp {
                 #[weak]
                 obj,
                 move |_| {
+                    *obj.imp().rendered_filter.borrow_mut() = None;
                     obj.render_filtered_logs(false);
                 }
             ));
@@ -365,6 +410,10 @@ mod imp {
                 obj,
                 move |_| {
                     obj.imp().entries.borrow_mut().clear();
+                    if let Ok(mut queue) = obj.imp().pending_entries.lock() {
+                        queue.clear();
+                    }
+                    *obj.imp().rendered_filter.borrow_mut() = None;
                     obj.imp().log_view.buffer().set_text("");
                 }
             ));
@@ -377,6 +426,7 @@ mod imp {
             if let Some(flag) = self.follow_stop_flag.borrow_mut().take() {
                 flag.store(true, Ordering::Relaxed);
             }
+            kill_shared_child(&self.follow_child);
             if let Some(source_id) = self.drain_timer.borrow_mut().take() {
                 source_id.remove();
             }
@@ -422,13 +472,17 @@ impl UnitwatchWindow {
         }
     }
 
-    fn selected_min_severity(&self) -> Option<LogSeverity> {
-        match self.imp().severity_dropdown.selected() {
+    fn active_log_filter(&self) -> ActiveLogFilter {
+        let min_severity = match self.imp().severity_dropdown.selected() {
             1 => Some(LogSeverity::Error),
             2 => Some(LogSeverity::Warning),
             3 => Some(LogSeverity::Notice),
             4 => Some(LogSeverity::Info),
             _ => None,
+        };
+        ActiveLogFilter {
+            min_severity,
+            query: self.imp().log_search_entry.text().to_string(),
         }
     }
 
@@ -526,6 +580,7 @@ impl UnitwatchWindow {
         if let Some(flag) = self.imp().follow_stop_flag.borrow_mut().take() {
             flag.store(true, Ordering::Relaxed);
         }
+        kill_shared_child(&self.imp().follow_child);
     }
 
     fn start_following(&self) {
@@ -543,11 +598,17 @@ impl UnitwatchWindow {
         let stop_flag = Arc::new(AtomicBool::new(false));
         *self.imp().follow_stop_flag.borrow_mut() = Some(stop_flag.clone());
 
+        let child_slot = self.imp().follow_child.clone();
+        let child_worker = child_slot.clone();
         let pending = self.imp().pending_entries.clone();
         let window = self.clone();
+
         let handle = gio::spawn_blocking(move || {
-            stream_journal_follow(scope, &unit_name, stop_flag, |entry| {
+            stream_journal_follow(scope, &unit_name, stop_flag, child_worker, |entry| {
                 if let Ok(mut queue) = pending.lock() {
+                    if queue.len() >= MAX_JOURNAL_ENTRIES {
+                        queue.remove(0);
+                    }
                     queue.push(entry);
                 }
             })
@@ -580,9 +641,14 @@ impl UnitwatchWindow {
             };
 
             if !drained.is_empty() {
-                window.imp().entries.borrow_mut().extend(drained);
+                {
+                    let mut ring = window.imp().entries.borrow_mut();
+                    for item in &drained {
+                        push_bounded_entry(&mut ring, item.clone());
+                    }
+                }
                 let follow_active = window.imp().log_follow_toggle.is_active();
-                window.render_filtered_logs(follow_active);
+                window.append_filtered_logs(&drained, follow_active);
             }
 
             glib::ControlFlow::Continue
@@ -592,14 +658,13 @@ impl UnitwatchWindow {
 
     fn render_filtered_logs(&self, scroll_to_end: bool) {
         let imp = self.imp();
-        let min_sev = self.selected_min_severity();
-        let query = imp.log_search_entry.text().to_string();
+        let filter = self.active_log_filter();
 
         let lines: Vec<String> = imp
             .entries
             .borrow()
             .iter()
-            .filter(|e| matches_journal_filter(e, min_sev, &query))
+            .filter(|e| matches_journal_filter(e, filter.min_severity, &filter.query))
             .map(format_journal_line)
             .collect();
 
@@ -611,10 +676,42 @@ impl UnitwatchWindow {
 
         let buffer = imp.log_view.buffer();
         buffer.set_text(&text);
+        *imp.rendered_filter.borrow_mut() = Some(filter);
 
         if scroll_to_end {
             let mut end_iter = buffer.end_iter();
             imp.log_view
+                .scroll_to_iter(&mut end_iter, 0.0, false, 0.0, 1.0);
+        }
+    }
+
+    fn append_filtered_logs(&self, new_entries: &[JournalEntry], scroll_to_end: bool) {
+        if new_entries.is_empty() {
+            return;
+        }
+        let filter = self.active_log_filter();
+        let prev = self.imp().rendered_filter.borrow().clone();
+        if prev.as_ref() != Some(&filter) {
+            self.render_filtered_logs(scroll_to_end);
+            return;
+        }
+
+        let buffer = self.imp().log_view.buffer();
+        let mut appended = false;
+        for entry in new_entries {
+            if matches_journal_filter(entry, filter.min_severity, &filter.query) {
+                let mut end_iter = buffer.end_iter();
+                let prefix = if buffer.char_count() > 0 { "\n" } else { "" };
+                let line = format!("{prefix}{}", format_journal_line(entry));
+                buffer.insert(&mut end_iter, &line);
+                appended = true;
+            }
+        }
+
+        if appended && scroll_to_end {
+            let mut end_iter = buffer.end_iter();
+            self.imp()
+                .log_view
                 .scroll_to_iter(&mut end_iter, 0.0, false, 0.0, 1.0);
         }
     }
@@ -746,19 +843,23 @@ impl UnitwatchWindow {
         self.imp().log_follow_toggle.set_active(false);
         self.imp().inspector_stack.set_visible_child_name("details");
 
-        let scope = self.current_scope();
-        *self.imp().selected_unit.borrow_mut() = Some(unit_name.to_string());
-        self.imp().meta_group.set_title(unit_name);
-        self.sync_action_buttons(Some(unit_name), scope);
+        let seq = self.imp().selection_seq.get() + 1;
+        self.imp().selection_seq.set(seq);
 
-        let category = UnitCategory::classify(unit_name, scope);
-        let subcat = UnitCategory::subcategory(unit_name);
+        let scope = self.current_scope();
         let target = unit_name.to_string();
+        *self.imp().selected_unit.borrow_mut() = Some(target.clone());
+        self.imp().meta_group.set_title(&target);
+        self.sync_action_buttons(Some(&target), scope);
+
+        let category = UnitCategory::classify(&target, scope);
+        let subcat = UnitCategory::subcategory(&target);
+        let target_for_task = target.clone();
         let window = self.clone();
 
         let handle = gio::spawn_blocking(move || {
-            let details = inspect_unit(scope, &target);
-            let logs = fetch_recent_journal(scope, &target, 150);
+            let details = inspect_unit(scope, &target_for_task);
+            let logs = fetch_recent_journal(scope, &target_for_task, 150);
             (details, logs)
         });
 
@@ -767,6 +868,11 @@ impl UnitwatchWindow {
                 return;
             };
             let imp = window.imp();
+            if imp.selection_seq.get() != seq
+                || imp.selected_unit.borrow().as_deref() != Some(target.as_str())
+            {
+                return;
+            }
 
             match details_res {
                 Ok((props, cgroup)) => {
@@ -810,11 +916,18 @@ impl UnitwatchWindow {
 
             match logs_res {
                 Ok(entries) => {
-                    *imp.entries.borrow_mut() = entries;
+                    let mut ring = imp.entries.borrow_mut();
+                    ring.clear();
+                    for item in entries {
+                        push_bounded_entry(&mut ring, item);
+                    }
+                    drop(ring);
+                    *imp.rendered_filter.borrow_mut() = None;
                     window.render_filtered_logs(false);
                 }
                 Err(err) => {
                     imp.entries.borrow_mut().clear();
+                    *imp.rendered_filter.borrow_mut() = None;
                     imp.log_view
                         .buffer()
                         .set_text(&format!("Failed to read journalctl logs: {err}"));

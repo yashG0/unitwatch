@@ -2,9 +2,11 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+
+pub type SharedChild = Arc<Mutex<Option<Child>>>;
 
 pub const CRITICAL_USER_UNITS: &[&str] = &[
     "dbus.service",
@@ -191,6 +193,15 @@ pub struct JournalEntry {
     pub message: String,
 }
 
+pub fn kill_shared_child(child_slot: &SharedChild) {
+    if let Ok(mut guard) = child_slot.lock() {
+        if let Some(mut child) = guard.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 pub fn list_units(scope: UnitScope) -> Result<Vec<SystemdUnitEntry>, String> {
     let mut cmd = Command::new("systemctl");
     if scope == UnitScope::User {
@@ -261,6 +272,7 @@ pub fn fetch_recent_journal(
             unit_name,
             "-n",
             &limit.to_string(),
+            "--all",
             "-o",
             "json",
             "--no-pager",
@@ -311,6 +323,7 @@ pub fn stream_journal_follow<F>(
     scope: UnitScope,
     unit_name: &str,
     stop_flag: Arc<AtomicBool>,
+    child_slot: SharedChild,
     mut on_entry: F,
 ) -> Result<(), String>
 where
@@ -321,21 +334,36 @@ where
         cmd.arg("--user");
     }
     let mut child = cmd
-        .args(["-u", unit_name, "-n", "0", "-f", "-o", "json", "--no-pager"])
+        .args([
+            "-u",
+            unit_name,
+            "-n",
+            "0",
+            "-f",
+            "--all",
+            "-o",
+            "json",
+            "--no-pager",
+        ])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("failed to spawn journalctl -f: {e}"))?;
 
     let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
         return Err("failed to capture journalctl stdout".to_string());
     };
+
+    if let Ok(mut guard) = child_slot.lock() {
+        *guard = Some(child);
+    }
 
     let reader = BufReader::new(stdout);
     for line in reader.lines() {
         if stop_flag.load(Ordering::Relaxed) {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_shared_child(&child_slot);
             return Ok(());
         }
         let Ok(raw_line) = line else {
@@ -346,8 +374,7 @@ where
         }
     }
 
-    let _ = child.kill();
-    let _ = child.wait();
+    kill_shared_child(&child_slot);
     Ok(())
 }
 
@@ -558,5 +585,35 @@ mod tests {
         assert!(is_critical_unit("dbus.service", UnitScope::User));
         assert!(is_critical_unit("systemd-journald.service", UnitScope::System));
         assert!(!is_critical_unit("ollama.service", UnitScope::User));
+        assert!(run_unit_action(UnitScope::System, "systemd-journald.service", UnitAction::Stop).is_err());
+    }
+
+    #[test]
+    fn classifies_buckets_and_categories() {
+        let failed = SystemdUnitEntry {
+            unit: "demo.service".into(),
+            load: "loaded".into(),
+            active: "failed".into(),
+            sub: "failed".into(),
+            description: "Demo".into(),
+        };
+        assert_eq!(failed.bucket(), UnitGroupBucket::Failed);
+        assert_eq!(
+            UnitCategory::classify("pipewire.service", UnitScope::User),
+            UnitCategory::SessionDesktop
+        );
+        assert_eq!(
+            UnitCategory::classify("backup.timer", UnitScope::User),
+            UnitCategory::SocketsTimers
+        );
+    }
+
+    #[test]
+    fn filters_journal_entries_and_parses_timestamp() {
+        let line = r#"{"__REALTIME_TIMESTAMP":"1733290000000000","_PID":"4242","_COMM":"unitwatch","PRIORITY":"4","MESSAGE":"Disk warning"}"#;
+        let entry = parse_journal_jsonl_line(line).expect("entry");
+        assert_eq!(entry.realtime_usec, Some(1733290000000000));
+        assert!(matches_journal_filter(&entry, Some(LogSeverity::Warning), "disk"));
+        assert!(!matches_journal_filter(&entry, Some(LogSeverity::Error), "disk"));
     }
 }
