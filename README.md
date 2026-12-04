@@ -1,80 +1,48 @@
-# ⚙️ UnitWatch
+# UnitWatch
 
-[![Rust](https://img.shields.io/badge/Rust-Edition%202021-orange?logo=rust)](https://www.rust-lang.org/)
-[![GTK4](https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk)](https://gtk.org/)
-[![Libadwaita](https://img.shields.io/badge/Libadwaita-1.6-1C71D8?logo=gnome)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
-[![Build System](https://img.shields.io/badge/Build-Meson%20%2B%20Cargo-2EC27E)](https://mesonbuild.com/)
-[![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](COPYING)
+**Native GNOME systemd unit monitor, journal log viewer, and guarded lifecycle controller built with Rust, GTK4, and Libadwaita.**
 
-**Inspect systemd units, monitor cgroup v2 metrics, stream live journal logs, and control service lifecycles safely.**
+![Rust](https://img.shields.io/badge/Rust-2021-orange?logo=rust)
+![GTK4](https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk)
+![libadwaita](https://img.shields.io/badge/libadwaita-1.6-1C71D8?logo=gnome)
+![Meson](https://img.shields.io/badge/Build-Meson-00A499?logo=meson)
+![Version](https://img.shields.io/badge/Version-1.0.0-brightgreen)
+![License](https://img.shields.io/badge/License-GPL--3.0--or--later-blue)
 
-**UnitWatch** (`me.yashgaurkar.UnitWatch`) is a native GNOME desktop utility built with **Rust**, **GTK4**, and **Libadwaita**. Designed around GNOME's adaptive human interface guidelines, it gives you instant visibility into user and system units, real-time `journalctl` output, cgroup v2 resource usage, and guarded lifecycle actions without reaching for five different terminal commands.
+<p align="center">
+  <img src="src/icons/scalable/apps/me.yashgaurkar.UnitWatch.svg" width="112" alt="UnitWatch Logo"/>
+</p>
 
 ---
 
-## ✨ Key Features
+## ✨ Features
 
-* 🔀 **User & System Scope Switching:** Switch effortlessly between `--user` session units and system-wide units right from the sidebar header bar.
-* 🗂️ **Smart Bucketing & Categorization:**
-  * Groups units cleanly into **Failed**, **Active**, and **Inactive** sections with color-coded status pills (`unit-pill-error`, `unit-pill-success`, `unit-pill-accent`).
-  * Filter by **Services** vs. **All**, narrow down by domain category (*Session & Desktop*, *System & Daemons*, *Services*, *Sockets & Timers*, *Storage & Devices*, *Other Units*), or search in real time across unit names, sub-categories, and descriptions.
-* 📊 **Unit & Cgroup v2 Inspector:** Inspect active/sub-state, category hierarchy, unit file path, cgroup path, `MainPID`, current cgroup memory usage, and cumulative CPU time in a split-view inspector.
-* 📜 **Live Journal Viewer:**
-  * Loads recent `journalctl` logs per unit with clear severity tags (`ERR`, `WARN`, `NOT`, `INFO`, `DBG`).
-  * Filter by minimum log severity or keyword search, clear the buffer anytime, or toggle **Follow** (`journalctl -f`) for continuous streaming.
-* 🛡️ **Guarded Lifecycle Controls:** Run **Start**, **Stop**, **Restart**, and **Reload** actions with critical-unit guards and `AdwAlertDialog` confirmations on destructive operations (`Stop`, `Restart`).
+* **User & System Scope Switching:** Toggle between `--user` session units and system-wide units from the sidebar header bar, with automatic cleanup of active log follow streams when switching scopes or units.
+* **Search, Grouping & Categorization:** Group units into **Failed**, **Active**, and **Inactive** sections with status pills, filter by **Services** vs. **All**, narrow down by domain category, or search across unit names, descriptions, and sub-categories.
+* **Unit & Cgroup v2 Details:** Inspect active/sub-state, category and sub-category, `MainPID`, unit file path, cgroup v2 path, current memory usage, and cumulative CPU usage in the inspector pane.
+* **Timestamped Journal Viewer & Live Follow:** View recent `journalctl` entries (`--all`) with local `HH:MM:SS` timestamps, severity tags (`ERR`, `WARN`, `NOT`, `INFO`, `DBG`), severity/keyword filtering, a bounded log buffer (`5,000` entries), and incremental live streaming (`journalctl -f`) with immediate child-process termination on stop.
+* **Guarded Lifecycle Controls:** Run **Start**, **Stop**, **Restart**, and **Reload** actions with critical-unit guards and `AdwAlertDialog` confirmations on destructive operations (`Stop`, `Restart`).
 
 ---
 
 ## 🏗️ Architecture
 
-UnitWatch separates headless `systemctl` / `journalctl` / cgroup v2 logic from the GTK4 + Libadwaita desktop shell:
-
-```mermaid
-flowchart LR
-    subgraph Desktop["🖥️ GNOME Frontend (src/)"]
-        App["AdwApplication\n(Actions & Shortcuts)"]
-        Win["AdwApplicationWindow\n(Split View, Filters, Inspector, Logs)"]
-    end
-
-    subgraph Core["🦀 unitwatch-core (crates/core)"]
-        Units["Unit Lister & Classifier\n(Scope, Category, Bucket)"]
-        Inspect["Property & Cgroup v2 Reader\n(PID, Memory, CPU, Paths)"]
-        Journal["Journal Reader & Follower\n(Severity & Text Filters)"]
-        Actions["Guarded Lifecycle Runner\n(Critical Unit Check + systemctl)"]
-    end
-
-    subgraph System["🐧 systemd & Linux Kernel"]
-        Systemctl["systemctl (--user / system)"]
-        Journalctl["journalctl"]
-        Cgroup["sysfs / cgroup v2"]
-    end
-
-    App --> Win
-    Win <--> Units
-    Win <--> Inspect
-    Win <--> Journal
-    Win --> Actions
-    Units --> Systemctl
-    Inspect --> Systemctl
-    Inspect --> Cgroup
-    Journal --> Journalctl
-    Actions --> Systemctl
-```
-
----
-
-## 📁 Project Layout
-
 ```text
 unitwatch/
-├── Cargo.toml           # Cargo workspace root
-├── meson.build          # Top-level Meson build orchestrator
+├── Cargo.toml                  # Cargo workspace root (v1.0.0)
+├── meson.build                 # Top-level Meson build & install (v1.0.0)
 ├── crates/
-│   └── core/            # unitwatch-core: systemd, journal, cgroup & guard logic
-├── data/                # .desktop entry, AppStream metainfo, GSettings schema & icons
-├── po/                  # Gettext translations
-└── src/                 # GTK4 + Libadwaita app, composite UI XML & window controller
+│   └── core/                   # unitwatch-core: systemctl, journalctl, cgroup & guard logic
+├── data/                       # .desktop entry, AppStream metainfo, GSettings schema & icons
+├── po/                         # Gettext translations
+└── src/
+    ├── main.rs                 # Entry point
+    ├── application.rs          # AdwApplication, GActions & About dialog
+    ├── window.rs               # UnitwatchWindow state, selection guards, log ring buffer & actions
+    ├── window.ui               # GTK4 + Libadwaita composite UI template
+    ├── unitwatch.gresource.xml # Embedded UI templates & custom app icon
+    └── icons/scalable/apps/
+        └── me.yashgaurkar.UnitWatch.svg
 ```
 
 ---
@@ -83,39 +51,34 @@ unitwatch/
 
 | Area | Behavior |
 | :--- | :--- |
-| **User Scope (`--user`)** | Manages and inspects your user session units without elevated privileges. |
-| **System Scope** | Reads unit state, cgroup v2 stats, and journal logs (subject to permissions); lifecycle changes invoke `systemctl` and integrate with system/PolicyKit authentication as needed. |
-| **Critical Unit Guard** | Destructive actions (`Stop`, `Restart`) on protected critical units are blocked and require explicit confirmation via `AdwAlertDialog`. |
+| **User Scope (`--user`)** | Inspects and manages user-session systemd units and journal logs without elevated privileges. |
+| **System Scope** | Reads system unit state, cgroup v2 metrics, and journal logs; lifecycle actions invoke `systemctl` subject to system permissions. |
+| **Critical Unit Guard** | Blocks destructive actions (`Stop`, `Restart`) on protected critical units and prompts for confirmation via `AdwAlertDialog` on destructive actions. |
 
 ---
 
-## 🚀 Building & Installation
+## 🚀 Building, Testing & Installation
 
 ### Prerequisites
+
 * **Rust** (Edition 2021, `cargo` & `rustc`)
 * **Meson** (`>= 1.0`) & **Ninja**
 * **GTK 4** & **Libadwaita** (`>= 1.6`)
 * **systemd** (`systemctl` and `journalctl`)
 
-### Build & Install with Meson
+### Build & Install (`fish`)
 
 ```fish
-git clone https://github.com/yashgaurkar/unitwatch.git
+git clone https://github.com/yashG0/unitwatch.git
 cd unitwatch
+cargo test -p unitwatch-core
 meson setup _build --prefix=/usr/local
 meson compile -C _build
 sudo meson install -C _build
-```
-
-### Run Core Tests & Launch
-
-```fish
-cargo test -p unitwatch-core
-unitwatch
 ```
 
 ---
 
 ## 📄 License
 
-UnitWatch is free and open-source software licensed under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**. See [COPYING](COPYING) for the full license text.
+Licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [COPYING](COPYING) for details.

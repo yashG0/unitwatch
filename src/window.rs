@@ -57,7 +57,7 @@ const ACCENT_PILL_CSS: &str = r#"
 "#;
 
 #[derive(Clone, PartialEq, Eq)]
-pub(super) struct ActiveLogFilter {
+struct ActiveLogFilter {
     min_severity: Option<LogSeverity>,
     query: String,
 }
@@ -296,24 +296,24 @@ mod imp {
             ));
 
             for btn in [&*self.scope_user_btn, &*self.scope_system_btn] {
-                btn.connect_toggled(glib::clone!(
-                    #[weak]
-                    obj,
-                    move |b| {
-                        if b.is_active() {
-                            obj.stop_following();
-                            obj.imp().log_follow_toggle.set_active(false);
-                            *obj.imp().selected_unit.borrow_mut() = None;
-                            obj.imp()
-                                .selection_seq
-                                .set(obj.imp().selection_seq.get() + 1);
-                            obj.imp().inspector_stack.set_visible_child_name("empty");
-                            obj.sync_action_buttons(None, obj.current_scope());
-                            obj.reload_units();
-                        }
-                    }
-                ));
+    btn.connect_toggled(glib::clone!(
+        #[weak]
+        obj,
+        move |b| {
+            if b.is_active() {
+                obj.stop_following();
+                obj.imp().log_follow_toggle.set_active(false);
+                *obj.imp().selected_unit.borrow_mut() = None;
+                obj.imp()
+                    .selection_seq
+                    .set(obj.imp().selection_seq.get() + 1);
+                obj.imp().inspector_stack.set_visible_child_name("empty");
+                obj.sync_action_buttons(None, obj.current_scope());
+                obj.reload_units();
             }
+        }
+    ));
+}
 
             self.unit_search_entry.connect_search_changed(glib::clone!(
                 #[weak]
