@@ -18,9 +18,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-use gettextrs::gettext;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
+use gettextrs::gettext;
 use gtk::{gio, glib};
 
 use crate::config::VERSION;
@@ -49,19 +49,13 @@ mod imp {
     }
 
     impl ApplicationImpl for UnitwatchApplication {
-        // We connect to the activate callback to create a window when the application
-        // has been launched. Additionally, this callback notifies us when the user
-        // tries to launch a "second instance" of the application. When they try
-        // to do that, we'll just present any existing window.
         fn activate(&self) {
             let application = self.obj();
-            // Get the current window or create one if necessary
             let window = application.active_window().unwrap_or_else(|| {
                 let window = UnitwatchWindow::new(&*application);
                 window.upcast()
             });
 
-            // Ask the window manager/compositor to present the window
             window.present();
         }
     }
@@ -93,6 +87,29 @@ impl UnitwatchApplication {
             .activate(move |app: &Self, _, _| app.show_about())
             .build();
         self.add_action_entries([quit_action, about_action]);
+
+        let dark_mode_action =
+            gio::SimpleAction::new_stateful("dark-mode", None, &false.to_variant());
+        dark_mode_action.connect_activate(|action, _| {
+            let current = action
+                .state()
+                .and_then(|v| v.get::<bool>())
+                .unwrap_or(false);
+            let next = !current;
+            action.set_state(&next.to_variant());
+
+            let scheme = if next {
+                adw::ColorScheme::ForceDark
+            } else {
+                adw::ColorScheme::Default
+            };
+
+            adw::StyleManager::default().set_color_scheme(scheme);
+            if let Some(display) = gtk::gdk::Display::default() {
+                adw::StyleManager::for_display(&display).set_color_scheme(scheme);
+            }
+        });
+        self.add_action(&dark_mode_action);
     }
 
     fn show_about(&self) {

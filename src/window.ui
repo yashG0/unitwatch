@@ -263,24 +263,6 @@
   </template>
   <menu id="primary_menu">
     <section>
-      <attribute name="label" translatable="yes">Theme</attribute>
-      <item>
-        <attribute name="label" translatable="yes">_System</attribute>
-        <attribute name="action">app.theme</attribute>
-        <attribute name="target">system</attribute>
-      </item>
-      <item>
-        <attribute name="label" translatable="yes">_Light</attribute>
-        <attribute name="action">app.theme</attribute>
-        <attribute name="target">light</attribute>
-      </item>
-      <item>
-        <attribute name="label" translatable="yes">_Dark</attribute>
-        <attribute name="action">app.theme</attribute>
-        <attribute name="target">dark</attribute>
-      </item>
-    </section>
-    <section>
       <item>
         <attribute name="label" translatable="yes">_Preferences</attribute>
         <attribute name="action">app.preferences</attribute>
