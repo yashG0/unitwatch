@@ -596,6 +596,32 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
 
     let color = use_color();
 
+    if follow {
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_for_cb = Arc::clone(&stop_flag);
+        let child_slot = Arc::new(Mutex::new(None));
+        if let Err(e) =
+            stream_journal_follow(scope, &unit, limit, stop_flag, child_slot, |entry| {
+                if !matches_journal_filter(&entry, min_severity, &query) {
+                    return;
+                }
+                let ok = if json_output {
+                    serialize_journal_entry_jsonl(&entry)
+                        .map(|line| write_stdout_line(&line))
+                        .unwrap_or(true)
+                } else {
+                    print_journal_entry(&entry, color)
+                };
+                if !ok || !flush_stdout() {
+                    stop_for_cb.store(true, Ordering::Relaxed);
+                }
+            })
+        {
+            return runtime_error(&e);
+        }
+        return 0;
+    }
+
     if limit > 0 {
         let entries = match fetch_recent_journal(scope, &unit, limit) {
             Ok(e) => e,
@@ -607,23 +633,13 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
             .collect();
 
         if json_output {
-            if follow {
-                for entry in &filtered {
-                    if let Ok(line) = serialize_journal_entry_jsonl(entry) {
-                        if !write_stdout_line(&line) {
-                            return 0;
-                        }
-                    }
+            match serialize_journal_json(&filtered) {
+                Ok(out) => {
+                    let _ = write_stdout_line(&out);
                 }
-            } else {
-                match serialize_journal_json(&filtered) {
-                    Ok(out) => {
-                        let _ = write_stdout_line(&out);
-                    }
-                    Err(e) => return runtime_error(&format!("failed to serialize logs: {e}")),
-                }
+                Err(e) => return runtime_error(&format!("failed to serialize logs: {e}")),
             }
-        } else if filtered.is_empty() && !follow {
+        } else if filtered.is_empty() {
             let _ = write_stdout_line("(No matching journal entries)");
         } else {
             for entry in &filtered {
@@ -631,32 +647,6 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
                     return 0;
                 }
             }
-        }
-    }
-
-    if follow {
-        if !flush_stdout() {
-            return 0;
-        }
-        let stop_flag = Arc::new(AtomicBool::new(false));
-        let stop_for_cb = Arc::clone(&stop_flag);
-        let child_slot = Arc::new(Mutex::new(None));
-        if let Err(e) = stream_journal_follow(scope, &unit, stop_flag, child_slot, |entry| {
-            if !matches_journal_filter(&entry, min_severity, &query) {
-                return;
-            }
-            let ok = if json_output {
-                serialize_journal_entry_jsonl(&entry)
-                    .map(|line| write_stdout_line(&line))
-                    .unwrap_or(true)
-            } else {
-                print_journal_entry(&entry, color)
-            };
-            if !ok || !flush_stdout() {
-                stop_for_cb.store(true, Ordering::Relaxed);
-            }
-        }) {
-            return runtime_error(&e);
         }
     }
 

@@ -604,7 +604,7 @@ impl UnitwatchWindow {
         let window = self.clone();
 
         let handle = gio::spawn_blocking(move || {
-            stream_journal_follow(scope, &unit_name, stop_flag, child_worker, |entry| {
+            stream_journal_follow(scope, &unit_name, 0, stop_flag, child_worker, |entry| {
                 if let Ok(mut queue) = pending.lock() {
                     if queue.len() >= MAX_JOURNAL_ENTRIES {
                         queue.remove(0);

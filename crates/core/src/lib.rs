@@ -346,9 +346,10 @@ pub fn matches_journal_filter(
 pub fn stream_journal_follow<F>(
     scope: UnitScope,
     unit_name: &str,
+    lines: usize,
     stop_flag: Arc<AtomicBool>,
     child_slot: SharedChild,
-    mut on_entry: F,
+    on_entry: F,
 ) -> Result<(), String>
 where
     F: FnMut(JournalEntry),
@@ -357,12 +358,13 @@ where
     if scope == UnitScope::User {
         cmd.arg("--user");
     }
-    let mut child = cmd
+    let lines_arg = lines.to_string();
+    let child = cmd
         .args([
             "-u",
             unit_name,
             "-n",
-            "0",
+            &lines_arg,
             "-f",
             "--all",
             "-o",
