@@ -10,19 +10,29 @@ pub type SharedChild = Arc<Mutex<Option<Child>>>;
 
 pub const CRITICAL_USER_UNITS: &[&str] = &[
     "dbus.service",
+    "dbus.socket",
     "dbus-broker.service",
     "pipewire.service",
+    "pipewire.socket",
     "pipewire-pulse.service",
+    "pipewire-pulse.socket",
     "wireplumber.service",
     "gnome-session-manager.service",
 ];
 
 pub const CRITICAL_SYSTEM_UNITS: &[&str] = &[
     "dbus.service",
+    "dbus.socket",
     "dbus-broker.service",
     "systemd-journald.service",
+    "systemd-journald.socket",
+    "systemd-journald-dev-log.socket",
+    "systemd-journald-audit.socket",
     "systemd-logind.service",
+    "systemd-logind-varlink.socket",
     "systemd-udevd.service",
+    "systemd-udevd-kernel.socket",
+    "systemd-udevd-varlink.socket",
     "gdm.service",
     "sddm.service",
     "lightdm.service",
@@ -568,43 +578,106 @@ impl UnitAction {
     }
 }
 
-pub fn run_unit_action(
+pub fn contains_glob_chars(unit_name: &str) -> bool {
+    unit_name.chars().any(|c| matches!(c, '*' | '?' | '['))
+}
+
+fn validate_action_unit_name(unit_name: &str) -> Result<&str, String> {
+    let trimmed = unit_name.trim();
+    if trimmed.is_empty() {
+        return Err("unit name must not be empty".to_string());
+    }
+    if contains_glob_chars(trimmed) {
+        return Err(format!(
+            "Refusing to run action on glob pattern '{trimmed}'"
+        ));
+    }
+    Ok(trimmed)
+}
+
+fn resolve_unit_id_with<F>(
+    scope: UnitScope,
+    unit_name: &str,
+    run_systemctl: &mut F,
+) -> Result<String, String>
+where
+    F: FnMut(UnitScope, &[&str]) -> Result<String, String>,
+{
+    let stdout = run_systemctl(scope, &["show", "-p", "Id", "--value", "--", unit_name])
+        .map_err(|e| format!("failed to resolve unit '{unit_name}': {e}"))?;
+    let ids: Vec<&str> = stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    match ids.as_slice() {
+        [id] => Ok((*id).to_string()),
+        [] => Err(format!(
+            "failed to resolve unit '{unit_name}': systemctl returned empty Id"
+        )),
+        _ => Err(format!(
+            "Refusing ambiguous unit '{unit_name}': resolved to {} units",
+            ids.len()
+        )),
+    }
+}
+
+pub fn run_unit_action_with<F>(
     scope: UnitScope,
     unit_name: &str,
     action: UnitAction,
-) -> Result<String, String> {
-    if action.is_destructive() && is_critical_unit(unit_name, scope) {
+    mut run_systemctl: F,
+) -> Result<String, String>
+where
+    F: FnMut(UnitScope, &[&str]) -> Result<String, String>,
+{
+    let unit_name = validate_action_unit_name(unit_name)?;
+    let resolved_id = resolve_unit_id_with(scope, unit_name, &mut run_systemctl)?;
+
+    if action.is_destructive() && is_critical_unit(&resolved_id, scope) {
         return Err(format!(
-            "Refusing to {} critical unit '{}' in {:?} scope",
+            "Refusing to {} critical unit '{}' (resolved from '{}') in {:?} scope",
             action.subcommand(),
+            resolved_id,
             unit_name,
             scope
         ));
     }
 
+    run_systemctl(scope, &[action.subcommand(), "--", &resolved_id])
+        .map_err(|e| format!("failed to run systemctl {}: {e}", action.subcommand()))?;
+
+    Ok(format!("{}d {}", action.label(), resolved_id))
+}
+
+fn exec_systemctl(scope: UnitScope, args: &[&str]) -> Result<String, String> {
     let mut cmd = host_command("systemctl");
     if scope == UnitScope::User {
         cmd.arg("--user");
     }
     let output = cmd
-        .args([action.subcommand(), unit_name])
+        .args(args)
         .output()
-        .map_err(|e| format!("failed to run systemctl {}: {e}", action.subcommand()))?;
+        .map_err(|e| format!("failed to run systemctl: {e}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(if stderr.is_empty() {
-            format!(
-                "systemctl {} failed with status {}",
-                action.subcommand(),
-                output.status
-            )
+            format!("systemctl exited with status {}", output.status)
         } else {
             stderr
         });
     }
 
-    Ok(format!("{}d {}", action.label(), unit_name))
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+pub fn run_unit_action(
+    scope: UnitScope,
+    unit_name: &str,
+    action: UnitAction,
+) -> Result<String, String> {
+    run_unit_action_with(scope, unit_name, action, exec_systemctl)
 }
 
 #[cfg(test)]
@@ -630,9 +703,118 @@ mod tests {
     #[test]
     fn blocks_critical_units_for_destructive_actions() {
         assert!(is_critical_unit("dbus.service", UnitScope::User));
+        assert!(is_critical_unit("dbus.socket", UnitScope::User));
+        assert!(is_critical_unit("pipewire.socket", UnitScope::User));
         assert!(is_critical_unit("systemd-journald.service", UnitScope::System));
+        assert!(is_critical_unit("systemd-journald.socket", UnitScope::System));
+        assert!(is_critical_unit("systemd-udevd-varlink.socket", UnitScope::System));
         assert!(!is_critical_unit("ollama.service", UnitScope::User));
-        assert!(run_unit_action(UnitScope::System, "systemd-journald.service", UnitAction::Stop).is_err());
+
+        let mut called = Vec::new();
+        let err = run_unit_action_with(
+            UnitScope::System,
+            "systemd-journald.service",
+            UnitAction::Stop,
+            |_scope, args| {
+                called.push(args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+                Ok("systemd-journald.service\n".to_string())
+            },
+        );
+        assert!(err.is_err());
+        assert_eq!(called.len(), 1);
+        assert_eq!(called[0][0], "show");
+    }
+
+    #[test]
+    fn resolves_short_names_and_aliases_before_guard() {
+        // Short name "dbus" resolves to canonical "dbus-broker.service"
+        let mut called = Vec::new();
+        let res = run_unit_action_with(UnitScope::User, "dbus", UnitAction::Stop, |_s, args| {
+            called.push(args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+            Ok("dbus-broker.service\n".to_string())
+        });
+        assert!(res.is_err());
+        assert_eq!(called.len(), 1, "action must not execute for resolved critical unit");
+        assert_eq!(called[0], vec!["show", "-p", "Id", "--value", "--", "dbus"]);
+
+        // Alias "systemd-udevd-control.socket" resolves to "systemd-udevd-varlink.socket"
+        let mut called = Vec::new();
+        let res = run_unit_action_with(
+            UnitScope::System,
+            "systemd-udevd-control.socket",
+            UnitAction::Restart,
+            |_s, args| {
+                called.push(args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+                Ok("systemd-udevd-varlink.socket\n".to_string())
+            },
+        );
+        assert!(res.is_err());
+        assert_eq!(called.len(), 1);
+
+        // Non-critical alias runs the action against the resolved canonical ID
+        let mut called = Vec::new();
+        let res = run_unit_action_with(
+            UnitScope::User,
+            "my-app",
+            UnitAction::Restart,
+            |_s, args| {
+                called.push(args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+                if args[0] == "show" {
+                    Ok("my-app-real.service\n".to_string())
+                } else {
+                    Ok(String::new())
+                }
+            },
+        );
+        assert_eq!(res.unwrap(), "Restartd my-app-real.service");
+        assert_eq!(
+            called,
+            vec![
+                vec!["show", "-p", "Id", "--value", "--", "my-app"],
+                vec!["restart", "--", "my-app-real.service"],
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_globs_and_fails_closed_on_resolution_error() {
+        for pat in ["dbus*", "pipe?", "dbus[1]"] {
+            let mut called = false;
+            let res =
+                run_unit_action_with(UnitScope::User, pat, UnitAction::Stop, |_s, _args| {
+                    called = true;
+                    Ok(String::new())
+                });
+            assert!(res.is_err(), "pattern {pat} must be rejected");
+            assert!(!called, "systemctl must not be invoked for glob {pat}");
+        }
+
+        // Resolution error fails closed
+        let mut calls = 0;
+        let res = run_unit_action_with(UnitScope::User, "ollama", UnitAction::Stop, |_s, _a| {
+            calls += 1;
+            Err("dbus unavailable".to_string())
+        });
+        assert!(res.is_err());
+        assert_eq!(calls, 1);
+
+        // Empty Id fails closed
+        let mut calls = 0;
+        let res = run_unit_action_with(UnitScope::User, "ollama", UnitAction::Stop, |_s, _a| {
+            calls += 1;
+            Ok("   \n".to_string())
+        });
+        assert!(res.is_err());
+        assert_eq!(calls, 1);
+
+        // Multi-line resolution fails closed
+        let mut calls = 0;
+        let res = run_unit_action_with(UnitScope::User, "ollama", UnitAction::Stop, |_s, _a| {
+            calls += 1;
+            Ok("a.service\n\nb.service\n".to_string())
+        });
+        assert!(res.is_err());
+        assert_eq!(calls, 1);
     }
 
     #[test]
