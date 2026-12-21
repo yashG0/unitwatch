@@ -6,7 +6,7 @@
  */
 
 use std::io::{self, IsTerminal, Write};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use unitwatch_core::{
@@ -16,6 +16,30 @@ use unitwatch_core::{
     UnitAction, UnitCategory, UnitGroupBucket, UnitScope,
 };
 
+fn write_stdout_line(line: &str) -> bool {
+    let mut out = io::stdout().lock();
+    match writeln!(out, "{line}") {
+        Ok(()) => true,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => false,
+        Err(e) => {
+            eprintln!("error: failed to write to stdout: {e}");
+            false
+        }
+    }
+}
+
+fn flush_stdout() -> bool {
+    let mut out = io::stdout().lock();
+    match out.flush() {
+        Ok(()) => true,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => false,
+        Err(e) => {
+            eprintln!("error: failed to flush stdout: {e}");
+            false
+        }
+    }
+}
+
 pub fn maybe_run(args: &[String], version: &str, prog_name: &str) -> Option<u8> {
     let first = args.get(1)?.as_str();
     let code = match first {
@@ -24,7 +48,7 @@ pub fn maybe_run(args: &[String], version: &str, prog_name: &str) -> Option<u8> 
             0
         }
         "-V" | "--version" | "version" => {
-            println!("{prog_name} {version}");
+            let _ = write_stdout_line(&format!("{prog_name} {version}"));
             0
         }
         "list" => run_list(&args[2..], version, prog_name),
@@ -180,7 +204,7 @@ fn print_help(version: &str, prog_name: &str, show_gui_line: bool) {
     } else {
         String::new()
     };
-    println!(
+    let _ = write_stdout_line(&format!(
         "\
 UnitWatch {version} — Inspect systemd units, journal logs, and manage services
 
@@ -220,7 +244,7 @@ EXAMPLES:
   {prog_name} logs pipewire.service -n 25 --level warn
   {prog_name} logs nginx.service --system -f
   {prog_name} restart ollama.service"
-    );
+    ));
 }
 
 fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
@@ -310,7 +334,7 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
     if json_output {
         return match serialize_units_json(&filtered) {
             Ok(out) => {
-                println!("{out}");
+                let _ = write_stdout_line(&out);
                 0
             }
             Err(e) => runtime_error(&format!("failed to serialize units: {e}")),
@@ -319,7 +343,7 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
 
     let color = use_color();
     if filtered.is_empty() {
-        println!("No matching units.");
+        let _ = write_stdout_line("No matching units.");
         return 0;
     }
 
@@ -336,8 +360,8 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
         if items.is_empty() {
             continue;
         }
-        if !first_group {
-            println!();
+        if !first_group && !write_stdout_line("") {
+            return 0;
         }
         first_group = false;
 
@@ -347,7 +371,9 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
             UnitGroupBucket::Active => colorize(&heading, "1;32", color),
             UnitGroupBucket::Inactive => colorize(&heading, "1;90", color),
         };
-        println!("{heading_styled}");
+        if !write_stdout_line(&heading_styled) {
+            return 0;
+        }
 
         for unit in items {
             let badge = match bucket {
@@ -356,7 +382,13 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
                 UnitGroupBucket::Inactive => colorize("INACTIVE", "90", color),
             };
             let cat = UnitCategory::subcategory(&unit.unit);
-            println!("  {badge}  {:<42}  {}", unit.unit, colorize(cat, "2", color));
+            if !write_stdout_line(&format!(
+                "  {badge}  {:<42}  {}",
+                unit.unit,
+                colorize(cat, "2", color)
+            )) {
+                return 0;
+            }
         }
     }
 
@@ -401,7 +433,7 @@ fn run_inspect(args: &[String], version: &str, prog_name: &str) -> u8 {
     if json_output {
         return match serialize_inspect_json(scope, &unit, &props, &cgroup) {
             Ok(out) => {
-                println!("{out}");
+                let _ = write_stdout_line(&out);
                 0
             }
             Err(e) => runtime_error(&format!("failed to serialize unit properties: {e}")),
@@ -447,24 +479,33 @@ fn run_inspect(args: &[String], version: &str, prog_name: &str) -> u8 {
         "no".to_string()
     };
 
-    println!("{}", colorize(&unit, "1", color));
-    println!("  {:<14} {}", "Scope:", scope_label);
-    println!("  {:<14} {}", "State:", state);
-    println!("  {:<14} {} > {}", "Category:", cat, subcat);
+    let mut lines = vec![
+        colorize(&unit, "1", color),
+        format!("  {:<14} {}", "Scope:", scope_label),
+        format!("  {:<14} {}", "State:", state),
+        format!("  {:<14} {} > {}", "Category:", cat, subcat),
+    ];
     if !props.description.is_empty() {
-        println!("  {:<14} {}", "Description:", props.description);
+        lines.push(format!("  {:<14} {}", "Description:", props.description));
     }
-    println!("  {:<14} {}", "MainPID:", props.main_pid);
-    println!("  {:<14} {}", "Memory:", mem);
-    println!("  {:<14} {}", "CPU Time:", cpu);
-    println!("  {:<14} {}", "Unit File:", fragment);
-    println!("  {:<14} {}", "Cgroup:", cgroup_path);
-    println!("  {:<14} {}", "Protected:", protected);
+    lines.extend([
+        format!("  {:<14} {}", "MainPID:", props.main_pid),
+        format!("  {:<14} {}", "Memory:", mem),
+        format!("  {:<14} {}", "CPU Time:", cpu),
+        format!("  {:<14} {}", "Unit File:", fragment),
+        format!("  {:<14} {}", "Cgroup:", cgroup_path),
+        format!("  {:<14} {}", "Protected:", protected),
+    ]);
+    for line in lines {
+        if !write_stdout_line(&line) {
+            return 0;
+        }
+    }
 
     0
 }
 
-fn print_journal_entry(entry: &JournalEntry, color: bool) {
+fn print_journal_entry(entry: &JournalEntry, color: bool) -> bool {
     let ts = format_timestamp_hms(entry.realtime_usec);
     let sev = match entry.severity {
         LogSeverity::Error => colorize("ERR ", "1;31", color),
@@ -482,7 +523,11 @@ fn print_journal_entry(entry: &JournalEntry, color: bool) {
         .as_deref()
         .map(|c| format!(" {c}"))
         .unwrap_or_default();
-    println!("{} [{sev}]{pid}{comm}: {}", colorize(&ts, "2", color), entry.message);
+    write_stdout_line(&format!(
+        "{} [{sev}]{pid}{comm}: {}",
+        colorize(&ts, "2", color),
+        entry.message
+    ))
 }
 
 fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
@@ -565,40 +610,51 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
             if follow {
                 for entry in &filtered {
                     if let Ok(line) = serialize_journal_entry_jsonl(entry) {
-                        println!("{line}");
+                        if !write_stdout_line(&line) {
+                            return 0;
+                        }
                     }
                 }
             } else {
                 match serialize_journal_json(&filtered) {
-                    Ok(out) => println!("{out}"),
+                    Ok(out) => {
+                        let _ = write_stdout_line(&out);
+                    }
                     Err(e) => return runtime_error(&format!("failed to serialize logs: {e}")),
                 }
             }
         } else if filtered.is_empty() && !follow {
-            println!("(No matching journal entries)");
+            let _ = write_stdout_line("(No matching journal entries)");
         } else {
             for entry in &filtered {
-                print_journal_entry(entry, color);
+                if !print_journal_entry(entry, color) {
+                    return 0;
+                }
             }
         }
     }
 
     if follow {
-        let _ = io::stdout().flush();
+        if !flush_stdout() {
+            return 0;
+        }
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_for_cb = Arc::clone(&stop_flag);
         let child_slot = Arc::new(Mutex::new(None));
         if let Err(e) = stream_journal_follow(scope, &unit, stop_flag, child_slot, |entry| {
             if !matches_journal_filter(&entry, min_severity, &query) {
                 return;
             }
-            if json_output {
-                if let Ok(line) = serialize_journal_entry_jsonl(&entry) {
-                    println!("{line}");
-                }
+            let ok = if json_output {
+                serialize_journal_entry_jsonl(&entry)
+                    .map(|line| write_stdout_line(&line))
+                    .unwrap_or(true)
             } else {
-                print_journal_entry(&entry, color);
+                print_journal_entry(&entry, color)
+            };
+            if !ok || !flush_stdout() {
+                stop_for_cb.store(true, Ordering::Relaxed);
             }
-            let _ = io::stdout().flush();
         }) {
             return runtime_error(&e);
         }
@@ -643,7 +699,7 @@ fn run_action(action: UnitAction, args: &[String], version: &str, prog_name: &st
 
     match run_unit_action(scope, &unit, action) {
         Ok(msg) => {
-            println!("{msg}");
+            let _ = write_stdout_line(&msg);
             0
         }
         Err(e) => runtime_error(&e),

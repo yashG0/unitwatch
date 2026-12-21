@@ -374,6 +374,18 @@ where
         .spawn()
         .map_err(|e| format!("failed to spawn journalctl -f: {e}"))?;
 
+    stream_journal_child(child, stop_flag, child_slot, on_entry)
+}
+
+fn stream_journal_child<F>(
+    mut child: Child,
+    stop_flag: Arc<AtomicBool>,
+    child_slot: SharedChild,
+    mut on_entry: F,
+) -> Result<(), String>
+where
+    F: FnMut(JournalEntry),
+{
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
@@ -387,14 +399,16 @@ where
     let reader = BufReader::new(stdout);
     for line in reader.lines() {
         if stop_flag.load(Ordering::Relaxed) {
-            kill_shared_child(&child_slot);
-            return Ok(());
+            break;
         }
         let Ok(raw_line) = line else {
             break;
         };
         if let Some(entry) = parse_journal_jsonl_line(&raw_line) {
             on_entry(entry);
+            if stop_flag.load(Ordering::Relaxed) {
+                break;
+            }
         }
     }
 
@@ -867,5 +881,43 @@ mod tests {
         assert_eq!(parsed["scope"], "user");
         assert_eq!(parsed["critical"], true);
         assert_eq!(parsed["cgroup"]["memory_current_bytes"], 4096);
+    }
+
+    #[test]
+    fn follow_stops_immediately_when_callback_sets_stop_flag() {
+        use std::time::{Duration, Instant};
+
+        let child = Command::new("sh")
+            .args([
+                "-c",
+                r#"printf '{"MESSAGE":"first"}\n'; exec sleep 30"#,
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn fake follow child");
+
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_for_cb = Arc::clone(&stop_flag);
+        let child_slot: SharedChild = Arc::new(Mutex::new(None));
+        let mut seen = Vec::new();
+
+        let started = Instant::now();
+        let res = stream_journal_child(child, stop_flag, Arc::clone(&child_slot), |entry| {
+            seen.push(entry.message);
+            stop_for_cb.store(true, Ordering::Relaxed);
+        });
+        let elapsed = started.elapsed();
+
+        assert!(res.is_ok());
+        assert_eq!(seen, vec!["first"]);
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "expected immediate exit after stop_flag, took {elapsed:?}"
+        );
+        assert!(
+            child_slot.lock().unwrap().is_none(),
+            "child must be killed and reaped"
+        );
     }
 }
