@@ -4,7 +4,7 @@
   <p><strong>A native GNOME utility for inspecting systemd units, streaming journal logs, and managing service lifecycles.</strong></p>
 
   <p>
-    <a href="https://github.com/yashG0/unitwatch/releases"><img src="https://img.shields.io/badge/release-v1.1.0-1c9c8f" alt="Release v1.1.0" /></a>
+    <a href="https://github.com/yashG0/unitwatch/releases"><img src="https://img.shields.io/badge/release-v1.2.0-1c9c8f" alt="Release v1.2.0" /></a>
     <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-Edition%202021-orange?logo=rust" alt="Rust Edition 2021" /></a>
     <a href="https://gtk.org/"><img src="https://img.shields.io/badge/GTK-4-4A86CF?logo=gtk" alt="GTK 4" /></a>
     <a href="https://gnome.pages.gitlab.gnome.org/libadwaita/"><img src="https://img.shields.io/badge/Libadwaita-1.6-1C71D8?logo=gnome" alt="Libadwaita 1.6" /></a>
@@ -115,8 +115,8 @@ Download the latest binaries from [GitHub Releases](https://github.com/yashG0/un
 A tiny **~830 KB** binary (`unitwatch-cli`) with **zero GTK, GLib, Wayland, or X11 dependencies**—ideal for cloud VMs, containers, and SSH boxes.
 
 ```bash
-chmod +x unitwatch-cli-v1.1.0-x86_64
-sudo mv unitwatch-cli-v1.1.0-x86_64 /usr/local/bin/unitwatch-cli
+chmod +x unitwatch-cli-v1.2.0-x86_64
+sudo mv unitwatch-cli-v1.2.0-x86_64 /usr/local/bin/unitwatch-cli
 unitwatch-cli list --system --failed
 ```
 
@@ -131,7 +131,7 @@ cargo build --release -p unitwatch-cli
 Requires the `org.gnome.Platform//51` runtime (Flatpak will prompt to install it if missing).
 
 ```bash
-flatpak install --user UnitWatch-v1.1.0-x86_64.flatpak
+flatpak install --user UnitWatch-v1.2.0-x86_64.flatpak
 flatpak run me.yashgaurkar.UnitWatch
 ```
 
@@ -140,8 +140,8 @@ flatpak run me.yashgaurkar.UnitWatch
 > **Note:** The AppImage bundles UnitWatch, its GResource, GSettings schemas, and icon, and expects **GTK 4** and **Libadwaita** to be available on the host system. On distributions without compatible system libraries, use the Flatpak bundle.
 
 ```bash
-chmod +x UnitWatch-v1.1.0-x86_64.AppImage
-./UnitWatch-v1.1.0-x86_64.AppImage
+chmod +x UnitWatch-v1.2.0-x86_64.AppImage
+./UnitWatch-v1.2.0-x86_64.AppImage
 ```
 
 ---
@@ -172,7 +172,7 @@ Requires `flatpak-builder`, `org.gnome.Platform//51`, `org.gnome.Sdk//51`, and `
 
 ```bash
 flatpak-builder --user --force-clean --repo=/tmp/unitwatch-flatpak-repo /tmp/unitwatch-flatpak-build me.yashgaurkar.UnitWatch.json
-flatpak build-bundle /tmp/unitwatch-flatpak-repo dist/UnitWatch-v1.1.0-x86_64.flatpak me.yashgaurkar.UnitWatch
+flatpak build-bundle /tmp/unitwatch-flatpak-repo dist/UnitWatch-v1.2.0-x86_64.flatpak me.yashgaurkar.UnitWatch
 ```
 
 #### Run Tests
