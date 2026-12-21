@@ -97,6 +97,7 @@ mod imp {
     impl ApplicationImpl for UnitwatchApplication {
         fn activate(&self) {
             let application = self.obj();
+            apply_color_scheme(&application.current_color_scheme());
             let window = application.active_window().unwrap_or_else(|| {
                 let window = UnitwatchWindow::new(&*application);
                 window.upcast()
@@ -147,7 +148,6 @@ impl UnitwatchApplication {
         self.add_action_entries([quit_action, preferences_action, about_action]);
 
         let initial_scheme = self.current_color_scheme();
-        apply_color_scheme(&initial_scheme);
 
         let color_scheme_action = gio::SimpleAction::new_stateful(
             "color-scheme",
