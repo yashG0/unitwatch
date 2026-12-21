@@ -242,8 +242,8 @@ unitwatch/
 | :--- | :--- |
 | **User Scope (`--user`)** | Inspects and manages your session units without elevated privileges. |
 | **System Scope** | Reads unit state, cgroup v2 snapshots, and journal logs subject to host permissions (e.g., `systemd-journal`). Lifecycle actions run `systemctl` as your user and succeed only if authorized. |
-| **Flatpak Sandbox** | Requests `--talk-name=org.freedesktop.Flatpak` (to run host `systemctl` / `journalctl` via `flatpak-spawn --host`) and `--filesystem=/sys/fs/cgroup:ro` (for cgroup v2 metrics). |
-| **Critical Unit Guard** | **Stop** and **Restart** on units in the built-in protected list are disabled in the UI and refused by `unitwatch-core`. |
+| **Flatpak Sandbox** | Requests `--talk-name=org.freedesktop.Flatpak` (to run host `systemctl` / `journalctl` via `flatpak-spawn --watch-bus --host`) and `--filesystem=/sys/fs/cgroup:ro` (for cgroup v2 metrics). **Because `--talk-name=org.freedesktop.Flatpak` allows running arbitrary host commands, the Flatpak sandbox provides little isolation.** |
+| **Critical Unit Guard** | **Stop** and **Restart** on protected services and sockets (resolved to canonical unit IDs; globs rejected) are disabled in the UI and refused by `unitwatch-core`. This is a **name-based safety rail, not a security boundary**—stopping a slice or target can still affect protected services. |
 
 ---
 
@@ -252,7 +252,8 @@ unitwatch/
 - **Flathub Publishing:** The Flatpak manifest builds cleanly locally, but offline vendored Cargo sources (`cargo-sources.json`) for Flathub are not yet configured.
 - **AppImage Dependencies:** The AppImage does not bundle GTK 4 / Libadwaita shared libraries; use the Flatpak bundle if host libraries differ.
 - **Point-in-Time Cgroup Metrics:** Memory and cumulative CPU time are read once when a unit is selected rather than polled continuously.
-- **Name-Based Unit Protection & Categorization:** Critical units and domain categories are matched by unit name rather than `RefuseManualStop` or systemd slice properties.
+- **GUI Follow Gap:** The GUI loads recent log history and starts **Follow** (`journalctl -f`) as two separate processes, so lines emitted between them can be missed. (The CLI `logs -f` command uses a single `journalctl -n <limit> -f` process.)
+- **Name-Based Unit Protection & Categorization:** Critical units and domain categories are matched by canonical unit name rather than `RefuseManualStop` or systemd slice properties. Stopping a slice or target can still affect protected services.
 
 ---
 
