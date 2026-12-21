@@ -69,6 +69,7 @@
           <li>Split inspector details into separate property rows with copy buttons for Unit file and Cgroup paths, hiding stopped metrics.</li>
           <li>Replaced the generic Inspector header with an AdwWindowTitle showing the unit name and state.</li>
           <li>Distinguished empty log entries, filtered results, and read/permission errors with icon-button tooltips.</li>
+          <li>Added persistent Follow System / Light / Dark theme preference (menu icon switcher and Preferences dialog) with semantic accent styling.</li>
         </ul>
       </description>
     </release>
