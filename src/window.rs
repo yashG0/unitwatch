@@ -174,6 +174,8 @@ mod imp {
         #[template_child]
         pub reload_button: TemplateChild<gtk::Button>,
         #[template_child]
+        pub protected_note_box: TemplateChild<gtk::Box>,
+        #[template_child]
         pub log_follow_toggle: TemplateChild<gtk::ToggleButton>,
         #[template_child]
         pub severity_dropdown: TemplateChild<gtk::DropDown>,
@@ -224,6 +226,7 @@ mod imp {
                 stop_button: TemplateChild::default(),
                 restart_button: TemplateChild::default(),
                 reload_button: TemplateChild::default(),
+                protected_note_box: TemplateChild::default(),
                 log_follow_toggle: TemplateChild::default(),
                 severity_dropdown: TemplateChild::default(),
                 log_search_entry: TemplateChild::default(),
@@ -506,6 +509,7 @@ impl UnitwatchWindow {
             imp.stop_button.set_sensitive(false);
             imp.restart_button.set_sensitive(false);
             imp.reload_button.set_sensitive(false);
+            imp.protected_note_box.set_visible(false);
             return;
         };
 
@@ -551,6 +555,7 @@ impl UnitwatchWindow {
         };
         imp.stop_button.set_tooltip_text(guard_tooltip);
         imp.restart_button.set_tooltip_text(guard_tooltip);
+        imp.protected_note_box.set_visible(critical);
     }
 
     fn trigger_unit_action(&self, action: UnitAction) {

@@ -224,6 +224,33 @@
                                       </object>
                                     </child>
                                 <child>
+                                  <object class="GtkBox" id="protected_note_box">
+                                    <property name="orientation">horizontal</property>
+                                    <property name="spacing">6</property>
+                                    <property name="visible">False</property>
+                                    <child>
+                                      <object class="GtkImage">
+                                        <property name="icon-name">security-high-symbolic</property>
+                                        <property name="valign">center</property>
+                                        <style>
+                                          <class name="dim-label"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="GtkLabel">
+                                        <property name="label" translatable="yes">Protected unit — Stop and Restart are disabled to prevent breaking your session or system.</property>
+                                        <property name="xalign">0</property>
+                                        <property name="wrap">True</property>
+                                        <style>
+                                          <class name="dim-label"/>
+                                          <class name="caption"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
+                                <child>
                                   <object class="GtkBox">
                                     <property name="orientation">horizontal</property>
                                     <property name="spacing">8</property>
