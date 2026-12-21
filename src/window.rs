@@ -189,6 +189,9 @@ mod imp {
         pub active_rows: RefCell<Vec<adw::ActionRow>>,
         pub inactive_rows: RefCell<Vec<adw::ActionRow>>,
         pub selected_unit: RefCell<Option<String>>,
+        pub selected_state: RefCell<Option<String>>,
+        pub selected_can_reload: Cell<bool>,
+        pub action_in_progress: Cell<bool>,
         pub selection_seq: Cell<u64>,
         pub entries: RefCell<VecDeque<JournalEntry>>,
         pub pending_entries: Arc<Mutex<Vec<JournalEntry>>>,
@@ -231,6 +234,9 @@ mod imp {
                 active_rows: RefCell::new(Vec::new()),
                 inactive_rows: RefCell::new(Vec::new()),
                 selected_unit: RefCell::new(None),
+                selected_state: RefCell::new(None),
+                selected_can_reload: Cell::new(false),
+                action_in_progress: Cell::new(false),
                 selection_seq: Cell::new(0),
                 entries: RefCell::new(VecDeque::new()),
                 pending_entries: Arc::new(Mutex::new(Vec::new())),
@@ -304,6 +310,9 @@ mod imp {
                 obj.stop_following();
                 obj.imp().log_follow_toggle.set_active(false);
                 *obj.imp().selected_unit.borrow_mut() = None;
+                *obj.imp().selected_state.borrow_mut() = None;
+                obj.imp().selected_can_reload.set(false);
+                obj.imp().action_in_progress.set(false);
                 obj.imp()
                     .selection_seq
                     .set(obj.imp().selection_seq.get() + 1);
@@ -489,6 +498,10 @@ impl UnitwatchWindow {
     fn sync_action_buttons(&self, unit_name: Option<&str>, scope: UnitScope) {
         let imp = self.imp();
         let Some(name) = unit_name else {
+            imp.start_button.set_visible(false);
+            imp.stop_button.set_visible(false);
+            imp.restart_button.set_visible(false);
+            imp.reload_button.set_visible(false);
             imp.start_button.set_sensitive(false);
             imp.stop_button.set_sensitive(false);
             imp.restart_button.set_sensitive(false);
@@ -496,11 +509,40 @@ impl UnitwatchWindow {
             return;
         };
 
+        let active_state = imp
+            .selected_state
+            .borrow()
+            .as_deref()
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let is_active = matches!(active_state.as_str(), "active" | "reloading" | "deactivating");
+        let is_transitioning = matches!(
+            active_state.as_str(),
+            "activating" | "deactivating" | "reloading"
+        );
+        let busy = imp.action_in_progress.get() || is_transitioning;
         let critical = is_critical_unit(name, scope);
-        imp.start_button.set_sensitive(true);
-        imp.reload_button.set_sensitive(true);
-        imp.stop_button.set_sensitive(!critical);
-        imp.restart_button.set_sensitive(!critical);
+
+        if is_active {
+            imp.start_button.set_visible(false);
+            imp.start_button.set_sensitive(false);
+            imp.stop_button.set_visible(true);
+            imp.restart_button.set_visible(true);
+            imp.stop_button.set_sensitive(!busy && !critical);
+            imp.restart_button.set_sensitive(!busy && !critical);
+            let show_reload = imp.selected_can_reload.get();
+            imp.reload_button.set_visible(show_reload);
+            imp.reload_button.set_sensitive(show_reload && !busy);
+        } else {
+            imp.start_button.set_visible(true);
+            imp.start_button.set_sensitive(!busy);
+            imp.stop_button.set_visible(false);
+            imp.restart_button.set_visible(false);
+            imp.reload_button.set_visible(false);
+            imp.stop_button.set_sensitive(false);
+            imp.restart_button.set_sensitive(false);
+            imp.reload_button.set_sensitive(false);
+        }
 
         let guard_tooltip = if critical {
             Some("Protected critical unit")
@@ -554,15 +596,22 @@ impl UnitwatchWindow {
     }
 
     fn execute_unit_action(&self, scope: UnitScope, unit_name: String, action: UnitAction) {
+        self.imp().action_in_progress.set(true);
+        self.sync_action_buttons(Some(&unit_name), scope);
+
         let window = self.clone();
         let target = unit_name.clone();
         let handle = gio::spawn_blocking(move || run_unit_action(scope, &target, action));
 
         glib::spawn_future_local(async move {
             let Ok(res) = handle.await else {
+                window.imp().action_in_progress.set(false);
+                let current = window.imp().selected_unit.borrow().clone();
+                window.sync_action_buttons(current.as_deref(), window.current_scope());
                 return;
             };
             let imp = window.imp();
+            imp.action_in_progress.set(false);
             match res {
                 Ok(msg) => {
                     imp.toast_overlay.add_toast(adw::Toast::new(&msg));
@@ -570,6 +619,8 @@ impl UnitwatchWindow {
                     window.select_unit(&unit_name);
                 }
                 Err(err) => {
+                    let current = imp.selected_unit.borrow().clone();
+                    window.sync_action_buttons(current.as_deref(), window.current_scope());
                     imp.toast_overlay.add_toast(adw::Toast::new(&err));
                 }
             }
@@ -859,7 +910,16 @@ impl UnitwatchWindow {
 
         let scope = self.current_scope();
         let target = unit_name.to_string();
+        let cached_state = self
+            .imp()
+            .units
+            .borrow()
+            .iter()
+            .find(|u| u.unit == target)
+            .map(|u| u.active.clone());
         *self.imp().selected_unit.borrow_mut() = Some(target.clone());
+        *self.imp().selected_state.borrow_mut() = cached_state;
+        self.imp().selected_can_reload.set(false);
         self.imp().meta_group.set_title(&target);
         self.sync_action_buttons(Some(&target), scope);
 
@@ -887,6 +947,9 @@ impl UnitwatchWindow {
 
             match details_res {
                 Ok((props, cgroup)) => {
+                    *imp.selected_state.borrow_mut() = Some(props.active_state.clone());
+                    imp.selected_can_reload.set(props.can_reload);
+                    window.sync_action_buttons(Some(&target), scope);
                     imp.state_row.set_subtitle(&format!(
                         "{} ({}) | {} › {} — {}",
                         props.active_state,

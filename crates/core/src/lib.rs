@@ -162,6 +162,7 @@ pub struct UnitProperties {
     pub control_group: String,
     pub fragment_path: Option<PathBuf>,
     pub description: String,
+    pub can_reload: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -261,7 +262,7 @@ pub fn inspect_unit(
         .args([
             "show",
             "-p",
-            "ActiveState,SubState,MainPID,ControlGroup,FragmentPath,Description",
+            "ActiveState,SubState,MainPID,ControlGroup,FragmentPath,Description,CanReload",
             unit_name,
         ])
         .output()
@@ -533,6 +534,7 @@ pub fn parse_unit_show_properties(raw: &str) -> UnitProperties {
                 }
             }
             "Description" => props.description = val.to_string(),
+            "CanReload" => props.can_reload = val.eq_ignore_ascii_case("yes"),
             _ => {}
         }
     }
@@ -964,6 +966,7 @@ mod tests {
             control_group: "/user.slice/demo.service".into(),
             fragment_path: Some(PathBuf::from("/usr/lib/systemd/user/demo.service")),
             description: "Demo Service".into(),
+            can_reload: false,
         };
         let cgroup = CgroupMetrics {
             memory_current_bytes: Some(4096),
@@ -1081,5 +1084,15 @@ mod tests {
             "expected immediate kill on stdout error, took {elapsed:?}"
         );
         assert!(child_slot.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn parses_can_reload_property() {
+        let props_yes = parse_unit_show_properties("ActiveState=active\nCanReload=yes\n");
+        assert!(props_yes.can_reload);
+        let props_no = parse_unit_show_properties("ActiveState=active\nCanReload=no\n");
+        assert!(!props_no.can_reload);
+        let props_missing = parse_unit_show_properties("ActiveState=inactive\n");
+        assert!(!props_missing.can_reload);
     }
 }
