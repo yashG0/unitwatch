@@ -314,7 +314,10 @@ pub fn fetch_recent_journal(
     }
 
     let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(stdout.lines().filter_map(parse_journal_jsonl_line).collect())
+    Ok(stdout
+        .lines()
+        .filter_map(parse_journal_jsonl_line)
+        .collect())
 }
 
 pub fn matches_journal_filter(
@@ -721,9 +724,18 @@ mod tests {
         assert!(is_critical_unit("dbus.service", UnitScope::User));
         assert!(is_critical_unit("dbus.socket", UnitScope::User));
         assert!(is_critical_unit("pipewire.socket", UnitScope::User));
-        assert!(is_critical_unit("systemd-journald.service", UnitScope::System));
-        assert!(is_critical_unit("systemd-journald.socket", UnitScope::System));
-        assert!(is_critical_unit("systemd-udevd-varlink.socket", UnitScope::System));
+        assert!(is_critical_unit(
+            "systemd-journald.service",
+            UnitScope::System
+        ));
+        assert!(is_critical_unit(
+            "systemd-journald.socket",
+            UnitScope::System
+        ));
+        assert!(is_critical_unit(
+            "systemd-udevd-varlink.socket",
+            UnitScope::System
+        ));
         assert!(!is_critical_unit("ollama.service", UnitScope::User));
 
         let mut called = Vec::new();
@@ -750,7 +762,11 @@ mod tests {
             Ok("dbus-broker.service\n".to_string())
         });
         assert!(res.is_err());
-        assert_eq!(called.len(), 1, "action must not execute for resolved critical unit");
+        assert_eq!(
+            called.len(),
+            1,
+            "action must not execute for resolved critical unit"
+        );
         assert_eq!(called[0], vec!["show", "-p", "Id", "--value", "--", "dbus"]);
 
         // Alias "systemd-udevd-control.socket" resolves to "systemd-udevd-varlink.socket"
@@ -796,11 +812,10 @@ mod tests {
     fn rejects_globs_and_fails_closed_on_resolution_error() {
         for pat in ["dbus*", "pipe?", "dbus[1]"] {
             let mut called = false;
-            let res =
-                run_unit_action_with(UnitScope::User, pat, UnitAction::Stop, |_s, _args| {
-                    called = true;
-                    Ok(String::new())
-                });
+            let res = run_unit_action_with(UnitScope::User, pat, UnitAction::Stop, |_s, _args| {
+                called = true;
+                Ok(String::new())
+            });
             assert!(res.is_err(), "pattern {pat} must be rejected");
             assert!(!called, "systemctl must not be invoked for glob {pat}");
         }
@@ -858,8 +873,16 @@ mod tests {
         let line = r#"{"__REALTIME_TIMESTAMP":"1733290000000000","_PID":"4242","_COMM":"unitwatch","PRIORITY":"4","MESSAGE":"Disk warning"}"#;
         let entry = parse_journal_jsonl_line(line).expect("entry");
         assert_eq!(entry.realtime_usec, Some(1733290000000000));
-        assert!(matches_journal_filter(&entry, Some(LogSeverity::Warning), "disk"));
-        assert!(!matches_journal_filter(&entry, Some(LogSeverity::Error), "disk"));
+        assert!(matches_journal_filter(
+            &entry,
+            Some(LogSeverity::Warning),
+            "disk"
+        ));
+        assert!(!matches_journal_filter(
+            &entry,
+            Some(LogSeverity::Error),
+            "disk"
+        ));
     }
 
     #[test]
@@ -890,10 +913,7 @@ mod tests {
         use std::time::{Duration, Instant};
 
         let child = Command::new("sh")
-            .args([
-                "-c",
-                r#"printf '{"MESSAGE":"first"}\n'; exec sleep 30"#,
-            ])
+            .args(["-c", r#"printf '{"MESSAGE":"first"}\n'; exec sleep 30"#])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

@@ -70,10 +70,7 @@ pub fn run_standalone(args: &[String], version: &str) -> u8 {
     }
     match maybe_run(args, version, "unitwatch-cli") {
         Some(code) => code,
-        None => usage_error(
-            &format!("unknown command '{}'", args[1]),
-            "unitwatch-cli",
-        ),
+        None => usage_error(&format!("unknown command '{}'", args[1]), "unitwatch-cli"),
     }
 }
 
@@ -553,7 +550,9 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
                 };
                 match val.parse::<usize>() {
                     Ok(n) => limit = n,
-                    Err(_) => return usage_error(&format!("invalid line count '{val}'"), prog_name),
+                    Err(_) => {
+                        return usage_error(&format!("invalid line count '{val}'"), prog_name)
+                    }
                 }
             }
             "--level" | "--severity" => {
@@ -600,23 +599,21 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_for_cb = Arc::clone(&stop_flag);
         let child_slot = Arc::new(Mutex::new(None));
-        if let Err(e) =
-            stream_journal_follow(scope, &unit, limit, stop_flag, child_slot, |entry| {
-                if !matches_journal_filter(&entry, min_severity, &query) {
-                    return;
-                }
-                let ok = if json_output {
-                    serialize_journal_entry_jsonl(&entry)
-                        .map(|line| write_stdout_line(&line))
-                        .unwrap_or(true)
-                } else {
-                    print_journal_entry(&entry, color)
-                };
-                if !ok || !flush_stdout() {
-                    stop_for_cb.store(true, Ordering::Relaxed);
-                }
-            })
-        {
+        if let Err(e) = stream_journal_follow(scope, &unit, limit, stop_flag, child_slot, |entry| {
+            if !matches_journal_filter(&entry, min_severity, &query) {
+                return;
+            }
+            let ok = if json_output {
+                serialize_journal_entry_jsonl(&entry)
+                    .map(|line| write_stdout_line(&line))
+                    .unwrap_or(true)
+            } else {
+                print_journal_entry(&entry, color)
+            };
+            if !ok || !flush_stdout() {
+                stop_for_cb.store(true, Ordering::Relaxed);
+            }
+        }) {
             return runtime_error(&e);
         }
         return 0;
@@ -682,7 +679,10 @@ fn run_action(action: UnitAction, args: &[String], version: &str, prog_name: &st
 
     let Some(unit) = unit_name else {
         return usage_error(
-            &format!("missing required <UNIT> argument for '{}'", action.subcommand()),
+            &format!(
+                "missing required <UNIT> argument for '{}'",
+                action.subcommand()
+            ),
             prog_name,
         );
     };
