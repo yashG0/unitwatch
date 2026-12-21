@@ -290,6 +290,9 @@
                                           <object class="GtkButton" id="start_button">
                                             <property name="label" translatable="yes">Start</property>
                                             <property name="sensitive">False</property>
+                                            <style>
+                                              <class name="suggested-action"/>
+                                            </style>
                                           </object>
                                         </child>
                                         <child>
@@ -325,7 +328,7 @@
                                         <property name="icon-name">security-high-symbolic</property>
                                         <property name="valign">center</property>
                                         <style>
-                                          <class name="dim-label"/>
+                                          <class name="protected-note"/>
                                         </style>
                                       </object>
                                     </child>
@@ -415,6 +418,24 @@
     </property>
   </template>
   <menu id="primary_menu">
+    <section>
+      <attribute name="label" translatable="yes">Appearance</attribute>
+      <item>
+        <attribute name="label" translatable="yes">Follow System</attribute>
+        <attribute name="action">app.color-scheme</attribute>
+        <attribute name="target">system</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Light</attribute>
+        <attribute name="action">app.color-scheme</attribute>
+        <attribute name="target">light</attribute>
+      </item>
+      <item>
+        <attribute name="label" translatable="yes">Dark</attribute>
+        <attribute name="action">app.color-scheme</attribute>
+        <attribute name="target">dark</attribute>
+      </item>
+    </section>
     <section>
       <item>
         <attribute name="label" translatable="yes">_Preferences</attribute>

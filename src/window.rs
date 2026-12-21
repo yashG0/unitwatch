@@ -46,6 +46,13 @@ const ACCENT_PILL_CSS: &str = r#"
     background-color: color-mix(in srgb, @error_bg_color 18%, transparent);
     color: @error_color;
 }
+.follow-active {
+    background-color: @accent_bg_color;
+    color: @accent_fg_color;
+}
+.protected-note {
+    color: @warning_color;
+}
 "#;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -448,8 +455,10 @@ mod imp {
                 obj,
                 move |btn| {
                     if btn.is_active() {
+                        btn.add_css_class("follow-active");
                         obj.start_following();
                     } else {
+                        btn.remove_css_class("follow-active");
                         obj.stop_following();
                     }
                 }

@@ -1,5 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <schemalist gettext-domain="unitwatch">
 	<schema id="me.yashgaurkar.UnitWatch" path="/me/yashgaurkar/UnitWatch/">
+		<key name="color-scheme" type="s">
+			<choices>
+				<choice value="system"/>
+				<choice value="light"/>
+				<choice value="dark"/>
+			</choices>
+			<default>'system'</default>
+			<summary>Color scheme</summary>
+			<description>Application theme preference: system, light, or dark.</description>
+		</key>
 	</schema>
 </schemalist>
