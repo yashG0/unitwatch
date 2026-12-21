@@ -58,6 +58,17 @@
   </screenshots>
 
   <releases>
+    <release version="1.2.1" date="2026-12-21">
+      <description translate="no">
+        <p>Bug-fix and diagnostics release.</p>
+        <ul>
+          <li>Captured journalctl stderr and returned errors on non-zero exit or stdout read failures without hanging.</li>
+          <li>Fixed UnitAction past-tense messages (Started, Stopped, Restarted, Reloaded).</li>
+          <li>Populated accurate AppStream release history matching git tags.</li>
+          <li>Returned non-zero exit code on stdout errors other than BrokenPipe.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-21">
       <description translate="no">
         <p>Hardening and reliability release for the desktop app and standalone CLI.</p>
