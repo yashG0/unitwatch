@@ -13,6 +13,7 @@
   </p>
 
   <p>
+    <a href="#screenshots">Screenshots</a> ·
     <a href="#features">Features</a> ·
     <a href="#installation">Installation</a> ·
     <a href="#architecture">Architecture</a> ·
@@ -23,6 +24,18 @@
 </div>
 
 **UnitWatch** (`me.yashgaurkar.UnitWatch`) is a fast, native desktop application built with **Rust**, **GTK 4**, and **Libadwaita**. It brings together `--user` and system unit browsing, point-in-time cgroup v2 resource snapshots, live `journalctl` log streaming, and guarded `systemctl` controls inside an adaptive split-view interface.
+
+---
+
+## Screenshots
+
+<p align="center">
+  <img src="assets/ss/inspector.png" alt="UnitWatch inspecting pipewire.service with cgroup v2 metrics and journal logs" width="90%" />
+</p>
+
+| Search & Inactive State | Adaptive Unit Browser | About Dialog |
+| :---: | :---: | :---: |
+| <img src="assets/ss/search.png" alt="Searching for podman.service in UnitWatch" width="100%" /> | <img src="assets/ss/browser.png" alt="UnitWatch adaptive split-view browser" width="100%" /> | <img src="assets/ss/about.png" alt="UnitWatch About dialog" width="100%" /> |
 
 ---
 
