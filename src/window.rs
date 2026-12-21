@@ -596,6 +596,7 @@ impl UnitwatchWindow {
 
         let scope = self.current_scope();
         let stop_flag = Arc::new(AtomicBool::new(false));
+        let stop_for_future = stop_flag.clone();
         *self.imp().follow_stop_flag.borrow_mut() = Some(stop_flag.clone());
 
         let child_slot = self.imp().follow_child.clone();
@@ -618,6 +619,16 @@ impl UnitwatchWindow {
             let Ok(res) = handle.await else {
                 return;
             };
+            let is_current = window
+                .imp()
+                .follow_stop_flag
+                .borrow()
+                .as_ref()
+                .map(|active| Arc::ptr_eq(active, &stop_for_future))
+                .unwrap_or(false);
+            if !is_current {
+                return;
+            }
             if let Err(err) = res {
                 window.imp().log_follow_toggle.set_active(false);
                 window

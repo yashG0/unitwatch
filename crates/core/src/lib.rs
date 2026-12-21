@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -375,7 +375,7 @@ where
             "--no-pager",
         ])
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("failed to spawn journalctl -f: {e}"))?;
 
@@ -397,17 +397,30 @@ where
         return Err("failed to capture journalctl stdout".to_string());
     };
 
+    let stderr_handle = child.stderr.take().map(|mut stderr| {
+        std::thread::spawn(move || {
+            let mut buf = String::new();
+            let _ = stderr.read_to_string(&mut buf);
+            buf
+        })
+    });
+
     if let Ok(mut guard) = child_slot.lock() {
         *guard = Some(child);
     }
 
+    let mut stdout_err: Option<std::io::Error> = None;
     let reader = BufReader::new(stdout);
     for line in reader.lines() {
         if stop_flag.load(Ordering::Relaxed) {
             break;
         }
-        let Ok(raw_line) = line else {
-            break;
+        let raw_line = match line {
+            Ok(l) => l,
+            Err(e) => {
+                stdout_err = Some(e);
+                break;
+            }
         };
         if let Some(entry) = parse_journal_jsonl_line(&raw_line) {
             on_entry(entry);
@@ -417,8 +430,52 @@ where
         }
     }
 
-    kill_shared_child(&child_slot);
-    Ok(())
+    let stopped = stop_flag.load(Ordering::Relaxed);
+    if stopped {
+        kill_shared_child(&child_slot);
+        if let Some(handle) = stderr_handle {
+            let _ = handle.join();
+        }
+        return Ok(());
+    }
+
+    if let Some(err) = stdout_err {
+        kill_shared_child(&child_slot);
+        let stderr_text = stderr_handle
+            .and_then(|h| h.join().ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        return Err(if stderr_text.is_empty() {
+            format!("failed reading journalctl output: {err}")
+        } else {
+            format!("failed reading journalctl output: {err} ({stderr_text})")
+        });
+    }
+
+    let status = child_slot
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take().map(|mut c| c.wait()));
+
+    let stderr_text = stderr_handle
+        .and_then(|h| h.join().ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+
+    if stop_flag.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+
+    match status {
+        Some(Ok(exit_status)) if exit_status.success() => Ok(()),
+        Some(Ok(exit_status)) => Err(if stderr_text.is_empty() {
+            format!("journalctl exited with status {exit_status}")
+        } else {
+            stderr_text
+        }),
+        Some(Err(e)) => Err(format!("failed waiting for journalctl: {e}")),
+        None => Ok(()),
+    }
 }
 
 pub fn parse_units_json(raw: &str) -> Result<Vec<SystemdUnitEntry>, serde_json::Error> {
@@ -592,6 +649,15 @@ impl UnitAction {
         }
     }
 
+    pub fn past_tense(self) -> &'static str {
+        match self {
+            Self::Start => "Started",
+            Self::Stop => "Stopped",
+            Self::Restart => "Restarted",
+            Self::Reload => "Reloaded",
+        }
+    }
+
     pub fn is_destructive(self) -> bool {
         matches!(self, Self::Stop | Self::Restart)
     }
@@ -666,7 +732,7 @@ where
     run_systemctl(scope, &[action.subcommand(), "--", &resolved_id])
         .map_err(|e| format!("failed to run systemctl {}: {e}", action.subcommand()))?;
 
-    Ok(format!("{}d {}", action.label(), resolved_id))
+    Ok(format!("{} {}", action.past_tense(), resolved_id))
 }
 
 fn exec_systemctl(scope: UnitScope, args: &[&str]) -> Result<String, String> {
@@ -798,7 +864,11 @@ mod tests {
                 }
             },
         );
-        assert_eq!(res.unwrap(), "Restartd my-app-real.service");
+        assert_eq!(res.unwrap(), "Restarted my-app-real.service");
+        assert_eq!(UnitAction::Start.past_tense(), "Started");
+        assert_eq!(UnitAction::Stop.past_tense(), "Stopped");
+        assert_eq!(UnitAction::Restart.past_tense(), "Restarted");
+        assert_eq!(UnitAction::Reload.past_tense(), "Reloaded");
         assert_eq!(
             called,
             vec![
@@ -941,5 +1011,75 @@ mod tests {
             child_slot.lock().unwrap().is_none(),
             "child must be killed and reaped"
         );
+    }
+
+    #[test]
+    fn follow_returns_stderr_error_on_nonzero_exit() {
+        let child = Command::new("sh")
+            .args(["-c", "echo 'permission denied' >&2; exit 3"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn failing child");
+
+        let stop_flag = Arc::new(AtomicBool::new(false));
+        let child_slot: SharedChild = Arc::new(Mutex::new(None));
+
+        let err = stream_journal_child(child, stop_flag, Arc::clone(&child_slot), |_| {})
+            .expect_err("expected error for non-zero exit");
+        assert!(
+            err.contains("permission denied"),
+            "expected stderr in error, got: {err}"
+        );
+        assert!(child_slot.lock().unwrap().is_none());
+
+        let child_no_stderr = Command::new("sh")
+            .args(["-c", "exit 7"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn failing child without stderr");
+
+        let err = stream_journal_child(
+            child_no_stderr,
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(Mutex::new(None)),
+            |_| {},
+        )
+        .expect_err("expected error for non-zero exit without stderr");
+        assert!(err.contains('7'), "expected exit code in error, got: {err}");
+    }
+
+    #[test]
+    fn follow_does_not_hang_on_stdout_read_error_while_child_is_alive() {
+        use std::time::{Duration, Instant};
+
+        let child = Command::new("sh")
+            .args(["-c", r#"printf '\377\376\n'; exec sleep 30"#])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn child with invalid utf-8 stdout");
+
+        let child_slot: SharedChild = Arc::new(Mutex::new(None));
+        let started = Instant::now();
+        let err = stream_journal_child(
+            child,
+            Arc::new(AtomicBool::new(false)),
+            Arc::clone(&child_slot),
+            |_| {},
+        )
+        .expect_err("expected stdout read error");
+        let elapsed = started.elapsed();
+
+        assert!(
+            err.contains("failed reading journalctl output"),
+            "unexpected error: {err}"
+        );
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "expected immediate kill on stdout error, took {elapsed:?}"
+        );
+        assert!(child_slot.lock().unwrap().is_none());
     }
 }

@@ -16,26 +16,42 @@ use unitwatch_core::{
     UnitAction, UnitCategory, UnitGroupBucket, UnitScope,
 };
 
-fn write_stdout_line(line: &str) -> bool {
-    let mut out = io::stdout().lock();
-    match writeln!(out, "{line}") {
-        Ok(()) => true,
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => false,
-        Err(e) => {
-            eprintln!("error: failed to write to stdout: {e}");
-            false
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WriteStatus {
+    Ok,
+    BrokenPipe,
+    Error,
+}
+
+impl WriteStatus {
+    fn exit_code(self) -> u8 {
+        match self {
+            Self::Ok | Self::BrokenPipe => 0,
+            Self::Error => 1,
         }
     }
 }
 
-fn flush_stdout() -> bool {
+fn write_stdout_line(line: &str) -> WriteStatus {
+    let mut out = io::stdout().lock();
+    match writeln!(out, "{line}") {
+        Ok(()) => WriteStatus::Ok,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => WriteStatus::BrokenPipe,
+        Err(e) => {
+            eprintln!("error: failed to write to stdout: {e}");
+            WriteStatus::Error
+        }
+    }
+}
+
+fn flush_stdout() -> WriteStatus {
     let mut out = io::stdout().lock();
     match out.flush() {
-        Ok(()) => true,
-        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => false,
+        Ok(()) => WriteStatus::Ok,
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => WriteStatus::BrokenPipe,
         Err(e) => {
             eprintln!("error: failed to flush stdout: {e}");
-            false
+            WriteStatus::Error
         }
     }
 }
@@ -43,13 +59,9 @@ fn flush_stdout() -> bool {
 pub fn maybe_run(args: &[String], version: &str, prog_name: &str) -> Option<u8> {
     let first = args.get(1)?.as_str();
     let code = match first {
-        "-h" | "--help" | "help" => {
-            print_help(version, prog_name, true);
-            0
-        }
+        "-h" | "--help" | "help" => print_help(version, prog_name, true).exit_code(),
         "-V" | "--version" | "version" => {
-            let _ = write_stdout_line(&format!("{prog_name} {version}"));
-            0
+            write_stdout_line(&format!("{prog_name} {version}")).exit_code()
         }
         "list" => run_list(&args[2..], version, prog_name),
         "inspect" => run_inspect(&args[2..], version, prog_name),
@@ -65,8 +77,7 @@ pub fn maybe_run(args: &[String], version: &str, prog_name: &str) -> Option<u8> 
 
 pub fn run_standalone(args: &[String], version: &str) -> u8 {
     if args.len() <= 1 {
-        print_help(version, "unitwatch-cli", false);
-        return 0;
+        return print_help(version, "unitwatch-cli", false).exit_code();
     }
     match maybe_run(args, version, "unitwatch-cli") {
         Some(code) => code,
@@ -195,13 +206,13 @@ fn runtime_error(msg: &str) -> u8 {
     1
 }
 
-fn print_help(version: &str, prog_name: &str, show_gui_line: bool) {
+fn print_help(version: &str, prog_name: &str, show_gui_line: bool) -> WriteStatus {
     let gui_line = if show_gui_line {
         format!("  {prog_name:<28} Launch the GTK 4 / Libadwaita GUI\n")
     } else {
         String::new()
     };
-    let _ = write_stdout_line(&format!(
+    write_stdout_line(&format!(
         "\
 UnitWatch {version} — Inspect systemd units, journal logs, and manage services
 
@@ -241,7 +252,7 @@ EXAMPLES:
   {prog_name} logs pipewire.service -n 25 --level warn
   {prog_name} logs nginx.service --system -f
   {prog_name} restart ollama.service"
-    ));
+    ))
 }
 
 fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
@@ -278,8 +289,7 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
                 search_query = val.to_lowercase();
             }
             "-h" | "--help" => {
-                print_help(version, prog_name, prog_name == "unitwatch");
-                return 0;
+                return print_help(version, prog_name, prog_name == "unitwatch").exit_code();
             }
             other => {
                 return usage_error(&format!("unknown option '{other}' for 'list'"), prog_name);
@@ -330,18 +340,14 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
 
     if json_output {
         return match serialize_units_json(&filtered) {
-            Ok(out) => {
-                let _ = write_stdout_line(&out);
-                0
-            }
+            Ok(out) => write_stdout_line(&out).exit_code(),
             Err(e) => runtime_error(&format!("failed to serialize units: {e}")),
         };
     }
 
     let color = use_color();
     if filtered.is_empty() {
-        let _ = write_stdout_line("No matching units.");
-        return 0;
+        return write_stdout_line("No matching units.").exit_code();
     }
 
     let groups = [
@@ -357,8 +363,11 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
         if items.is_empty() {
             continue;
         }
-        if !first_group && !write_stdout_line("") {
-            return 0;
+        if !first_group {
+            let status = write_stdout_line("");
+            if status != WriteStatus::Ok {
+                return status.exit_code();
+            }
         }
         first_group = false;
 
@@ -368,8 +377,9 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
             UnitGroupBucket::Active => colorize(&heading, "1;32", color),
             UnitGroupBucket::Inactive => colorize(&heading, "1;90", color),
         };
-        if !write_stdout_line(&heading_styled) {
-            return 0;
+        let status = write_stdout_line(&heading_styled);
+        if status != WriteStatus::Ok {
+            return status.exit_code();
         }
 
         for unit in items {
@@ -379,12 +389,13 @@ fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
                 UnitGroupBucket::Inactive => colorize("INACTIVE", "90", color),
             };
             let cat = UnitCategory::subcategory(&unit.unit);
-            if !write_stdout_line(&format!(
+            let status = write_stdout_line(&format!(
                 "  {badge}  {:<42}  {}",
                 unit.unit,
                 colorize(cat, "2", color)
-            )) {
-                return 0;
+            ));
+            if status != WriteStatus::Ok {
+                return status.exit_code();
             }
         }
     }
@@ -403,8 +414,7 @@ fn run_inspect(args: &[String], version: &str, prog_name: &str) -> u8 {
             "--user" => scope = UnitScope::User,
             "--json" => json_output = true,
             "-h" | "--help" => {
-                print_help(version, prog_name, prog_name == "unitwatch");
-                return 0;
+                return print_help(version, prog_name, prog_name == "unitwatch").exit_code();
             }
             s if s.starts_with('-') => {
                 return usage_error(&format!("unknown option '{s}' for 'inspect'"), prog_name);
@@ -429,10 +439,7 @@ fn run_inspect(args: &[String], version: &str, prog_name: &str) -> u8 {
 
     if json_output {
         return match serialize_inspect_json(scope, &unit, &props, &cgroup) {
-            Ok(out) => {
-                let _ = write_stdout_line(&out);
-                0
-            }
+            Ok(out) => write_stdout_line(&out).exit_code(),
             Err(e) => runtime_error(&format!("failed to serialize unit properties: {e}")),
         };
     }
@@ -494,15 +501,16 @@ fn run_inspect(args: &[String], version: &str, prog_name: &str) -> u8 {
         format!("  {:<14} {}", "Protected:", protected),
     ]);
     for line in lines {
-        if !write_stdout_line(&line) {
-            return 0;
+        let status = write_stdout_line(&line);
+        if status != WriteStatus::Ok {
+            return status.exit_code();
         }
     }
 
     0
 }
 
-fn print_journal_entry(entry: &JournalEntry, color: bool) -> bool {
+fn print_journal_entry(entry: &JournalEntry, color: bool) -> WriteStatus {
     let ts = format_timestamp_hms(entry.realtime_usec);
     let sev = match entry.severity {
         LogSeverity::Error => colorize("ERR ", "1;31", color),
@@ -573,8 +581,7 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
                 query = val.to_string();
             }
             "-h" | "--help" => {
-                print_help(version, prog_name, prog_name == "unitwatch");
-                return 0;
+                return print_help(version, prog_name, prog_name == "unitwatch").exit_code();
             }
             s if s.starts_with('-') => {
                 return usage_error(&format!("unknown option '{s}' for 'logs'"), prog_name);
@@ -598,25 +605,35 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
     if follow {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let stop_for_cb = Arc::clone(&stop_flag);
+        let write_exit = Arc::new(Mutex::new(0u8));
+        let write_exit_cb = Arc::clone(&write_exit);
         let child_slot = Arc::new(Mutex::new(None));
         if let Err(e) = stream_journal_follow(scope, &unit, limit, stop_flag, child_slot, |entry| {
             if !matches_journal_filter(&entry, min_severity, &query) {
                 return;
             }
-            let ok = if json_output {
+            let status = if json_output {
                 serialize_journal_entry_jsonl(&entry)
                     .map(|line| write_stdout_line(&line))
-                    .unwrap_or(true)
+                    .unwrap_or(WriteStatus::Ok)
             } else {
                 print_journal_entry(&entry, color)
             };
-            if !ok || !flush_stdout() {
+            let status = if status == WriteStatus::Ok {
+                flush_stdout()
+            } else {
+                status
+            };
+            if status != WriteStatus::Ok {
+                if let Ok(mut code) = write_exit_cb.lock() {
+                    *code = status.exit_code();
+                }
                 stop_for_cb.store(true, Ordering::Relaxed);
             }
         }) {
             return runtime_error(&e);
         }
-        return 0;
+        return write_exit.lock().map(|c| *c).unwrap_or(0);
     }
 
     if limit > 0 {
@@ -631,17 +648,16 @@ fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
 
         if json_output {
             match serialize_journal_json(&filtered) {
-                Ok(out) => {
-                    let _ = write_stdout_line(&out);
-                }
+                Ok(out) => return write_stdout_line(&out).exit_code(),
                 Err(e) => return runtime_error(&format!("failed to serialize logs: {e}")),
             }
         } else if filtered.is_empty() {
-            let _ = write_stdout_line("(No matching journal entries)");
+            return write_stdout_line("(No matching journal entries)").exit_code();
         } else {
             for entry in &filtered {
-                if !print_journal_entry(entry, color) {
-                    return 0;
+                let status = print_journal_entry(entry, color);
+                if status != WriteStatus::Ok {
+                    return status.exit_code();
                 }
             }
         }
@@ -659,8 +675,7 @@ fn run_action(action: UnitAction, args: &[String], version: &str, prog_name: &st
             "--system" => scope = UnitScope::System,
             "--user" => scope = UnitScope::User,
             "-h" | "--help" => {
-                print_help(version, prog_name, prog_name == "unitwatch");
-                return 0;
+                return print_help(version, prog_name, prog_name == "unitwatch").exit_code();
             }
             s if s.starts_with('-') => {
                 return usage_error(
@@ -688,10 +703,7 @@ fn run_action(action: UnitAction, args: &[String], version: &str, prog_name: &st
     };
 
     match run_unit_action(scope, &unit, action) {
-        Ok(msg) => {
-            let _ = write_stdout_line(&msg);
-            0
-        }
+        Ok(msg) => write_stdout_line(&msg).exit_code(),
         Err(e) => runtime_error(&e),
     }
 }
@@ -717,5 +729,12 @@ mod tests {
         assert_eq!(parse_severity("6").unwrap(), LogSeverity::Info);
         assert_eq!(parse_severity("dbg").unwrap(), LogSeverity::Debug);
         assert!(parse_severity("bogus").is_err());
+    }
+
+    #[test]
+    fn write_status_exit_codes() {
+        assert_eq!(WriteStatus::Ok.exit_code(), 0);
+        assert_eq!(WriteStatus::BrokenPipe.exit_code(), 0);
+        assert_eq!(WriteStatus::Error.exit_code(), 1);
     }
 }

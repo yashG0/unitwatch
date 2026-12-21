@@ -58,13 +58,34 @@
   </screenshots>
 
   <releases>
-    <release version="1.0.1" date="2024-01-18">
-      <url type="details">https://example.org/changelog.html#version_1.0.1</url>
+    <release version="1.2.0" date="2026-12-21">
       <description translate="no">
-        <p>Release description</p>
+        <p>Hardening and reliability release for the desktop app and standalone CLI.</p>
         <ul>
-          <li>List of changes</li>
-          <li>List of changes</li>
+          <li>Resolved canonical unit IDs, rejected globs, failed closed on resolution errors, and protected canonical socket units in the critical-unit guard.</li>
+          <li>Handled BrokenPipe quietly across all CLI output, including immediate stop and child cleanup in follow mode.</li>
+          <li>Used a single journalctl -n &lt;limit&gt; -f process for CLI follow mode to avoid dropped log lines.</li>
+          <li>Passed --watch-bus to flatpak-spawn --host to tie host process lifetimes to the app D-Bus connection.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-12-21">
+      <description translate="no">
+        <p>Added headless CLI support and a standalone zero-GUI server binary.</p>
+        <ul>
+          <li>Added CLI subcommands (list, inspect, logs, start, stop, restart, reload) to unitwatch.</li>
+          <li>Extracted unitwatch-cli crate with zero GTK, GLib, Wayland, or X11 dependencies.</li>
+          <li>Added local Flatpak support via flatpak-spawn --host and APPDIR-aware AppImage resource loading.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="1.0.0" date="2026-12-04">
+      <description translate="no">
+        <p>Initial stable release of UnitWatch.</p>
+        <ul>
+          <li>User and system systemd unit browsing with status buckets, categories, and search.</li>
+          <li>Point-in-time cgroup v2 memory and CPU snapshots on unit selection.</li>
+          <li>Live journalctl JSON log viewer with severity/text filtering and guarded lifecycle controls.</li>
         </ul>
       </description>
     </release>
