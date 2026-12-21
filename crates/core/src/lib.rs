@@ -210,7 +210,7 @@ fn is_flatpak() -> bool {
 fn host_command(program: &str) -> Command {
     if is_flatpak() {
         let mut cmd = Command::new("flatpak-spawn");
-        cmd.args(["--host", program]);
+        cmd.args(["--watch-bus", "--host", program]);
         cmd
     } else {
         Command::new(program)
