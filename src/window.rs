@@ -42,14 +42,6 @@ const ACCENT_PILL_CSS: &str = r#"
     font-size: 0.78em;
     font-weight: 700;
 }
-.unit-pill-accent {
-    background-color: color-mix(in srgb, @accent_bg_color 18%, transparent);
-    color: @accent_color;
-}
-.unit-pill-success {
-    background-color: color-mix(in srgb, @success_bg_color 18%, transparent);
-    color: @success_color;
-}
 .unit-pill-error {
     background-color: color-mix(in srgb, @error_bg_color 18%, transparent);
     color: @error_color;
@@ -897,17 +889,13 @@ impl UnitwatchWindow {
                 .activatable(true)
                 .build();
 
-            let (badge_text, pill_class) = match entry.bucket() {
-                UnitGroupBucket::Failed => ("Failed", "unit-pill-error"),
-                UnitGroupBucket::Active => ("Active", "unit-pill-success"),
-                UnitGroupBucket::Inactive => ("Inactive", "unit-pill-accent"),
-            };
-
-            let badge = gtk::Label::new(Some(badge_text));
-            badge.add_css_class("unit-pill");
-            badge.add_css_class(pill_class);
-            badge.set_valign(gtk::Align::Center);
-            row.add_suffix(&badge);
+            if entry.bucket() == UnitGroupBucket::Failed {
+                let badge = gtk::Label::new(Some("Failed"));
+                badge.add_css_class("unit-pill");
+                badge.add_css_class("unit-pill-error");
+                badge.set_valign(gtk::Align::Center);
+                row.add_suffix(&badge);
+            }
 
             let unit_name = entry.unit.clone();
             let window = self.clone();
@@ -942,7 +930,14 @@ impl UnitwatchWindow {
         }
 
         imp.failed_group.set_visible(failed_n > 0);
+        imp.active_group.set_visible(active_n > 0);
+        imp.inactive_group.set_visible(inactive_n > 0);
         imp.transient_group.set_visible(transient_n > 0);
+
+        imp.failed_group.set_title(&format!("Failed · {failed_n}"));
+        imp.active_group.set_title(&format!("Active · {active_n}"));
+        imp.inactive_group
+            .set_title(&format!("Inactive · {inactive_n}"));
         imp.transient_expander
             .set_title(&format!("Transient D-Bus · {transient_n}"));
         if !query.is_empty() && transient_n > 0 {
@@ -950,12 +945,9 @@ impl UnitwatchWindow {
         } else if query.is_empty() {
             imp.transient_expander.set_expanded(false);
         }
-        imp.failed_group
-            .set_description(Some(&format!("{failed_n} failed")));
-        imp.active_group
-            .set_description(Some(&format!("{active_n} active")));
-        imp.inactive_group
-            .set_description(Some(&format!("{inactive_n} inactive")));
+        imp.failed_group.set_description(None);
+        imp.active_group.set_description(None);
+        imp.inactive_group.set_description(None);
     }
 
     fn select_unit(&self, unit_name: &str) {
