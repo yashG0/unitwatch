@@ -118,7 +118,9 @@ fn format_dbus_transient_title(unit_name: &str) -> Option<String> {
         Some((prefix, tail)) if prefix.contains('.') && !tail.is_empty() => tail,
         _ => rest,
     };
-    let readable = after_bus_id.strip_suffix(".service").unwrap_or(after_bus_id);
+    let readable = after_bus_id
+        .strip_suffix(".service")
+        .unwrap_or(after_bus_id);
     if readable.is_empty() {
         None
     } else {
@@ -357,29 +359,29 @@ mod imp {
             ));
 
             for btn in [&*self.scope_user_btn, &*self.scope_system_btn] {
-    btn.connect_toggled(glib::clone!(
-        #[weak]
-        obj,
-        move |b| {
-            if b.is_active() {
-                obj.stop_following();
-                obj.imp().log_follow_toggle.set_active(false);
-                *obj.imp().selected_unit.borrow_mut() = None;
-                *obj.imp().selected_state.borrow_mut() = None;
-                obj.imp().selected_can_reload.set(false);
-                obj.imp().action_in_progress.set(false);
-                obj.imp()
-                    .selection_seq
-                    .set(obj.imp().selection_seq.get() + 1);
-                obj.imp().inspector_stack.set_visible_child_name("empty");
-                obj.imp().inspector_title.set_title("UnitWatch");
-                obj.imp().inspector_title.set_subtitle("");
-                obj.sync_action_buttons(None, obj.current_scope());
-                obj.reload_units();
+                btn.connect_toggled(glib::clone!(
+                    #[weak]
+                    obj,
+                    move |b| {
+                        if b.is_active() {
+                            obj.stop_following();
+                            obj.imp().log_follow_toggle.set_active(false);
+                            *obj.imp().selected_unit.borrow_mut() = None;
+                            *obj.imp().selected_state.borrow_mut() = None;
+                            obj.imp().selected_can_reload.set(false);
+                            obj.imp().action_in_progress.set(false);
+                            obj.imp()
+                                .selection_seq
+                                .set(obj.imp().selection_seq.get() + 1);
+                            obj.imp().inspector_stack.set_visible_child_name("empty");
+                            obj.imp().inspector_title.set_title("UnitWatch");
+                            obj.imp().inspector_title.set_subtitle("");
+                            obj.sync_action_buttons(None, obj.current_scope());
+                            obj.reload_units();
+                        }
+                    }
+                ));
             }
-        }
-    ));
-}
 
             self.unit_search_entry.connect_search_changed(glib::clone!(
                 #[weak]
@@ -594,7 +596,10 @@ impl UnitwatchWindow {
             .as_deref()
             .unwrap_or("")
             .to_ascii_lowercase();
-        let is_active = matches!(active_state.as_str(), "active" | "reloading" | "deactivating");
+        let is_active = matches!(
+            active_state.as_str(),
+            "active" | "reloading" | "deactivating"
+        );
         let is_transitioning = matches!(
             active_state.as_str(),
             "activating" | "deactivating" | "reloading"
@@ -978,7 +983,8 @@ impl UnitwatchWindow {
                 window.select_unit(&unit_name);
             });
 
-            let is_transient = transient_title.is_some() && entry.bucket() != UnitGroupBucket::Failed;
+            let is_transient =
+                transient_title.is_some() && entry.bucket() != UnitGroupBucket::Failed;
             if is_transient {
                 transient_n += 1;
                 imp.transient_expander.add_row(&row);

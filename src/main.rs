@@ -27,8 +27,8 @@ use self::window::UnitwatchWindow;
 
 use config::{GETTEXT_PACKAGE, LOCALEDIR, PKGDATADIR, VERSION};
 use gettextrs::{bind_textdomain_codeset, bindtextdomain, textdomain};
-use gtk::{gio, glib};
 use gtk::prelude::*;
+use gtk::{gio, glib};
 
 fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().collect();
@@ -62,7 +62,8 @@ fn main() -> glib::ExitCode {
     // Create a new GtkApplication. The application manages our main loop,
     // application windows, integration with the window manager/compositor, and
     // desktop features such as file opening and single-instance applications.
-    let app = UnitwatchApplication::new("me.yashgaurkar.UnitWatch", &gio::ApplicationFlags::empty());
+    let app =
+        UnitwatchApplication::new("me.yashgaurkar.UnitWatch", &gio::ApplicationFlags::empty());
 
     // Run the application. This function will block until the application
     // exits. Upon return, we have our exit code to return to the shell. (This
