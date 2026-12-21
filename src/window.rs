@@ -120,6 +120,20 @@ fn format_journal_line(entry: &JournalEntry) -> String {
     format!("{ts} [{sev}]{pid_str}{comm_str}: {}", entry.message)
 }
 
+fn format_dbus_transient_title(unit_name: &str) -> Option<String> {
+    let rest = unit_name.strip_prefix("dbus-:")?;
+    let after_bus_id = match rest.split_once('-') {
+        Some((prefix, tail)) if prefix.contains('.') && !tail.is_empty() => tail,
+        _ => rest,
+    };
+    let readable = after_bus_id.strip_suffix(".service").unwrap_or(after_bus_id);
+    if readable.is_empty() {
+        None
+    } else {
+        Some(readable.to_string())
+    }
+}
+
 fn push_bounded_entry(ring: &mut VecDeque<JournalEntry>, entry: JournalEntry) {
     if ring.len() >= MAX_JOURNAL_ENTRIES {
         ring.pop_front();
@@ -156,6 +170,10 @@ mod imp {
         #[template_child]
         pub inactive_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
+        pub transient_group: TemplateChild<adw::PreferencesGroup>,
+        #[template_child]
+        pub transient_expander: TemplateChild<adw::ExpanderRow>,
+        #[template_child]
         pub inspector_stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub meta_group: TemplateChild<adw::PreferencesGroup>,
@@ -190,6 +208,7 @@ mod imp {
         pub failed_rows: RefCell<Vec<adw::ActionRow>>,
         pub active_rows: RefCell<Vec<adw::ActionRow>>,
         pub inactive_rows: RefCell<Vec<adw::ActionRow>>,
+        pub transient_rows: RefCell<Vec<adw::ActionRow>>,
         pub selected_unit: RefCell<Option<String>>,
         pub selected_state: RefCell<Option<String>>,
         pub selected_can_reload: Cell<bool>,
@@ -217,6 +236,8 @@ mod imp {
                 failed_group: TemplateChild::default(),
                 active_group: TemplateChild::default(),
                 inactive_group: TemplateChild::default(),
+                transient_group: TemplateChild::default(),
+                transient_expander: TemplateChild::default(),
                 inspector_stack: TemplateChild::default(),
                 meta_group: TemplateChild::default(),
                 state_row: TemplateChild::default(),
@@ -236,6 +257,7 @@ mod imp {
                 failed_rows: RefCell::new(Vec::new()),
                 active_rows: RefCell::new(Vec::new()),
                 inactive_rows: RefCell::new(Vec::new()),
+                transient_rows: RefCell::new(Vec::new()),
                 selected_unit: RefCell::new(None),
                 selected_state: RefCell::new(None),
                 selected_can_reload: Cell::new(false),
@@ -822,15 +844,20 @@ impl UnitwatchWindow {
         for row in imp.inactive_rows.borrow_mut().drain(..) {
             imp.inactive_group.remove(&row);
         }
+        for row in imp.transient_rows.borrow_mut().drain(..) {
+            imp.transient_expander.remove(&row);
+        }
 
         let units = imp.units.borrow();
         let mut failed_n = 0usize;
         let mut active_n = 0usize;
         let mut inactive_n = 0usize;
+        let mut transient_n = 0usize;
 
         for entry in units.iter() {
             let category = UnitCategory::classify(&entry.unit, scope);
             let subcat = UnitCategory::subcategory(&entry.unit);
+            let transient_title = format_dbus_transient_title(&entry.unit);
 
             if services_only && selected_cat.is_none() && !entry.unit.ends_with(".service") {
                 continue;
@@ -842,6 +869,10 @@ impl UnitwatchWindow {
             }
             if !query.is_empty()
                 && !entry.unit.to_lowercase().contains(&query)
+                && !transient_title
+                    .as_deref()
+                    .map(|t| t.to_lowercase().contains(&query))
+                    .unwrap_or(false)
                 && !entry.description.to_lowercase().contains(&query)
                 && !subcat.to_lowercase().contains(&query)
                 && !category.label().to_lowercase().contains(&query)
@@ -849,11 +880,19 @@ impl UnitwatchWindow {
                 continue;
             }
 
+            let display_title = transient_title.as_deref().unwrap_or(&entry.unit);
+            let subtitle_text = if transient_title.is_some() {
+                subcat.to_string()
+            } else {
+                format!("{} • {}", subcat, entry.description)
+            };
+
             let row = adw::ActionRow::builder()
-                .title(&entry.unit)
+                .title(display_title)
                 .title_lines(1)
-                .subtitle(&format!("{} • {}", subcat, entry.description))
+                .subtitle(subtitle_text)
                 .subtitle_lines(1)
+                .tooltip_text(&entry.unit)
                 .use_markup(false)
                 .activatable(true)
                 .build();
@@ -876,26 +915,41 @@ impl UnitwatchWindow {
                 window.select_unit(&unit_name);
             });
 
-            match entry.bucket() {
-                UnitGroupBucket::Failed => {
-                    failed_n += 1;
-                    imp.failed_group.add(&row);
-                    imp.failed_rows.borrow_mut().push(row);
-                }
-                UnitGroupBucket::Active => {
-                    active_n += 1;
-                    imp.active_group.add(&row);
-                    imp.active_rows.borrow_mut().push(row);
-                }
-                UnitGroupBucket::Inactive => {
-                    inactive_n += 1;
-                    imp.inactive_group.add(&row);
-                    imp.inactive_rows.borrow_mut().push(row);
+            let is_transient = transient_title.is_some() && entry.bucket() != UnitGroupBucket::Failed;
+            if is_transient {
+                transient_n += 1;
+                imp.transient_expander.add_row(&row);
+                imp.transient_rows.borrow_mut().push(row);
+            } else {
+                match entry.bucket() {
+                    UnitGroupBucket::Failed => {
+                        failed_n += 1;
+                        imp.failed_group.add(&row);
+                        imp.failed_rows.borrow_mut().push(row);
+                    }
+                    UnitGroupBucket::Active => {
+                        active_n += 1;
+                        imp.active_group.add(&row);
+                        imp.active_rows.borrow_mut().push(row);
+                    }
+                    UnitGroupBucket::Inactive => {
+                        inactive_n += 1;
+                        imp.inactive_group.add(&row);
+                        imp.inactive_rows.borrow_mut().push(row);
+                    }
                 }
             }
         }
 
         imp.failed_group.set_visible(failed_n > 0);
+        imp.transient_group.set_visible(transient_n > 0);
+        imp.transient_expander
+            .set_title(&format!("Transient D-Bus · {transient_n}"));
+        if !query.is_empty() && transient_n > 0 {
+            imp.transient_expander.set_expanded(true);
+        } else if query.is_empty() {
+            imp.transient_expander.set_expanded(false);
+        }
         imp.failed_group
             .set_description(Some(&format!("{failed_n} failed")));
         imp.active_group
@@ -1017,5 +1071,28 @@ impl UnitwatchWindow {
                 window.imp().log_follow_toggle.set_active(true);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_dbus_transient_title;
+
+    #[test]
+    fn formats_transient_dbus_titles() {
+        assert_eq!(
+            format_dbus_transient_title("dbus-:1.2-org.gnome.Nautilus@0.service").as_deref(),
+            Some("org.gnome.Nautilus@0")
+        );
+        assert_eq!(
+            format_dbus_transient_title("dbus-:1.13-org.a11y.atspi.Registry@0.service").as_deref(),
+            Some("org.a11y.atspi.Registry@0")
+        );
+        assert_eq!(
+            format_dbus_transient_title("dbus-:1.2-org.freedesktop.portal.Desktop.service")
+                .as_deref(),
+            Some("org.freedesktop.portal.Desktop")
+        );
+        assert_eq!(format_dbus_transient_title("pipewire.service"), None);
     }
 }

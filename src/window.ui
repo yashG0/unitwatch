@@ -4,14 +4,14 @@
   <requires lib="Adw" version="1.6"/>
   <template class="UnitwatchWindow" parent="AdwApplicationWindow">
     <property name="title" translatable="yes">UnitWatch</property>
-    <property name="default-width">1180</property>
-    <property name="default-height">740</property>
+    <property name="default-width">1260</property>
+    <property name="default-height">760</property>
     <property name="content">
       <object class="AdwToastOverlay" id="toast_overlay">
         <property name="child">
           <object class="AdwNavigationSplitView" id="split_view">
-            <property name="min-sidebar-width">350</property>
-            <property name="max-sidebar-width">440</property>
+            <property name="min-sidebar-width">390</property>
+            <property name="max-sidebar-width">480</property>
             <property name="sidebar">
               <object class="AdwNavigationPage" id="sidebar_page">
                 <property name="title" translatable="yes">Units</property>
@@ -111,6 +111,16 @@
                             <child>
                               <object class="AdwPreferencesGroup" id="inactive_group">
                                 <property name="title" translatable="yes">Inactive</property>
+                              </object>
+                            </child>
+                            <child>
+                              <object class="AdwPreferencesGroup" id="transient_group">
+                                <child>
+                                  <object class="AdwExpanderRow" id="transient_expander">
+                                    <property name="title" translatable="yes">Transient D-Bus</property>
+                                    <property name="expanded">False</property>
+                                  </object>
+                                </child>
                               </object>
                             </child>
                           </object>
