@@ -178,23 +178,100 @@
                                     <property name="title" translatable="yes">Unit Details</property>
                                     <child>
                                       <object class="AdwActionRow" id="state_row">
-                                        <property name="title" translatable="yes">State and Category</property>
+                                        <property name="title" translatable="yes">State</property>
                                         <property name="subtitle" translatable="yes">—</property>
                                         <property name="use-markup">False</property>
+                                        <style>
+                                          <class name="property"/>
+                                        </style>
                                       </object>
                                     </child>
                                     <child>
-                                      <object class="AdwActionRow" id="pid_cgroup_row">
-                                        <property name="title" translatable="yes">PID and Cgroup Metrics</property>
+                                      <object class="AdwActionRow" id="description_row">
+                                        <property name="title" translatable="yes">Description</property>
                                         <property name="subtitle" translatable="yes">—</property>
                                         <property name="use-markup">False</property>
+                                        <property name="visible">False</property>
+                                        <style>
+                                          <class name="property"/>
+                                        </style>
                                       </object>
                                     </child>
                                     <child>
-                                      <object class="AdwActionRow" id="fragment_row">
-                                        <property name="title" translatable="yes">Unit File and Cgroup Path</property>
+                                      <object class="AdwActionRow" id="main_pid_row">
+                                        <property name="title" translatable="yes">Main PID</property>
                                         <property name="subtitle" translatable="yes">—</property>
                                         <property name="use-markup">False</property>
+                                        <property name="visible">False</property>
+                                        <style>
+                                          <class name="property"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="AdwActionRow" id="memory_row">
+                                        <property name="title" translatable="yes">Memory</property>
+                                        <property name="subtitle" translatable="yes">—</property>
+                                        <property name="use-markup">False</property>
+                                        <property name="visible">False</property>
+                                        <style>
+                                          <class name="property"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="AdwActionRow" id="cpu_row">
+                                        <property name="title" translatable="yes">CPU time</property>
+                                        <property name="subtitle" translatable="yes">—</property>
+                                        <property name="use-markup">False</property>
+                                        <property name="visible">False</property>
+                                        <style>
+                                          <class name="property"/>
+                                        </style>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="AdwActionRow" id="unit_file_row">
+                                        <property name="title" translatable="yes">Unit file</property>
+                                        <property name="subtitle" translatable="yes">—</property>
+                                        <property name="subtitle-selectable">True</property>
+                                        <property name="use-markup">False</property>
+                                        <property name="visible">False</property>
+                                        <style>
+                                          <class name="property"/>
+                                        </style>
+                                        <child type="suffix">
+                                          <object class="GtkButton" id="copy_unit_file_button">
+                                            <property name="icon-name">edit-copy-symbolic</property>
+                                            <property name="valign">center</property>
+                                            <property name="tooltip-text" translatable="yes">Copy unit file path</property>
+                                            <style>
+                                              <class name="flat"/>
+                                            </style>
+                                          </object>
+                                        </child>
+                                      </object>
+                                    </child>
+                                    <child>
+                                      <object class="AdwActionRow" id="cgroup_row">
+                                        <property name="title" translatable="yes">Cgroup</property>
+                                        <property name="subtitle" translatable="yes">—</property>
+                                        <property name="subtitle-selectable">True</property>
+                                        <property name="use-markup">False</property>
+                                        <property name="visible">False</property>
+                                        <style>
+                                          <class name="property"/>
+                                        </style>
+                                        <child type="suffix">
+                                          <object class="GtkButton" id="copy_cgroup_button">
+                                            <property name="icon-name">edit-copy-symbolic</property>
+                                            <property name="valign">center</property>
+                                            <property name="tooltip-text" translatable="yes">Copy cgroup path</property>
+                                            <style>
+                                              <class name="flat"/>
+                                            </style>
+                                          </object>
+                                        </child>
                                       </object>
                                     </child>
                                   </object>

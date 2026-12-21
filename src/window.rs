@@ -172,9 +172,21 @@ mod imp {
         #[template_child]
         pub state_row: TemplateChild<adw::ActionRow>,
         #[template_child]
-        pub pid_cgroup_row: TemplateChild<adw::ActionRow>,
+        pub description_row: TemplateChild<adw::ActionRow>,
         #[template_child]
-        pub fragment_row: TemplateChild<adw::ActionRow>,
+        pub main_pid_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub memory_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub cpu_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub unit_file_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub copy_unit_file_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub cgroup_row: TemplateChild<adw::ActionRow>,
+        #[template_child]
+        pub copy_cgroup_button: TemplateChild<gtk::Button>,
         #[template_child]
         pub start_button: TemplateChild<gtk::Button>,
         #[template_child]
@@ -233,8 +245,14 @@ mod imp {
                 inspector_stack: TemplateChild::default(),
                 meta_group: TemplateChild::default(),
                 state_row: TemplateChild::default(),
-                pid_cgroup_row: TemplateChild::default(),
-                fragment_row: TemplateChild::default(),
+                description_row: TemplateChild::default(),
+                main_pid_row: TemplateChild::default(),
+                memory_row: TemplateChild::default(),
+                cpu_row: TemplateChild::default(),
+                unit_file_row: TemplateChild::default(),
+                copy_unit_file_button: TemplateChild::default(),
+                cgroup_row: TemplateChild::default(),
+                copy_cgroup_button: TemplateChild::default(),
                 start_button: TemplateChild::default(),
                 stop_button: TemplateChild::default(),
                 restart_button: TemplateChild::default(),
@@ -428,6 +446,26 @@ mod imp {
                 move |_| {
                     *obj.imp().rendered_filter.borrow_mut() = None;
                     obj.render_filtered_logs(false);
+                }
+            ));
+
+            self.copy_unit_file_button.connect_clicked(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    if let Some(text) = obj.imp().unit_file_row.subtitle() {
+                        obj.copy_to_clipboard(&text, "Copied unit file path");
+                    }
+                }
+            ));
+
+            self.copy_cgroup_button.connect_clicked(glib::clone!(
+                #[weak]
+                obj,
+                move |_| {
+                    if let Some(text) = obj.imp().cgroup_row.subtitle() {
+                        obj.copy_to_clipboard(&text, "Copied cgroup path");
+                    }
                 }
             ));
 
@@ -950,6 +988,26 @@ impl UnitwatchWindow {
         imp.inactive_group.set_description(None);
     }
 
+    fn copy_to_clipboard(&self, text: &str, toast_msg: &str) {
+        if let Some(display) = gdk::Display::default() {
+            display.clipboard().set_text(text);
+            self.imp()
+                .toast_overlay
+                .add_toast(adw::Toast::new(toast_msg));
+        }
+    }
+
+    fn clear_inspector_rows(&self) {
+        let imp = self.imp();
+        imp.state_row.set_subtitle("—");
+        imp.description_row.set_visible(false);
+        imp.main_pid_row.set_visible(false);
+        imp.memory_row.set_visible(false);
+        imp.cpu_row.set_visible(false);
+        imp.unit_file_row.set_visible(false);
+        imp.cgroup_row.set_visible(false);
+    }
+
     fn select_unit(&self, unit_name: &str) {
         let was_following = self.imp().log_follow_toggle.is_active();
         self.stop_following();
@@ -972,6 +1030,7 @@ impl UnitwatchWindow {
         *self.imp().selected_state.borrow_mut() = cached_state;
         self.imp().selected_can_reload.set(false);
         self.imp().meta_group.set_title(&target);
+        self.clear_inspector_rows();
         self.sync_action_buttons(Some(&target), scope);
 
         let category = UnitCategory::classify(&target, scope);
@@ -1001,37 +1060,69 @@ impl UnitwatchWindow {
                     *imp.selected_state.borrow_mut() = Some(props.active_state.clone());
                     imp.selected_can_reload.set(props.can_reload);
                     window.sync_action_buttons(Some(&target), scope);
-                    imp.state_row.set_subtitle(&format!(
-                        "{} ({}) | {} › {} — {}",
+
+                    let state_display = format!(
+                        "{} ({}) · {} › {}",
                         props.active_state,
                         props.sub_state,
                         category.label(),
-                        subcat,
-                        props.description
-                    ));
-                    let mem = cgroup
-                        .memory_current_bytes
-                        .map(format_bytes)
-                        .unwrap_or_else(|| "n/a".to_string());
-                    let cpu_ms = cgroup
-                        .cpu_usage_usec
-                        .map(|u| format!("{:.1} ms", u as f64 / 1000.0))
-                        .unwrap_or_else(|| "n/a".to_string());
-                    imp.pid_cgroup_row.set_subtitle(&format!(
-                        "MainPID {} | Memory {} | CPU {}",
-                        props.main_pid, mem, cpu_ms
-                    ));
-                    let frag = props
-                        .fragment_path
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| "(none)".to_string());
-                    let cg = if props.control_group.is_empty() {
-                        "(none)"
+                        subcat
+                    );
+                    imp.state_row.set_subtitle(&state_display);
+
+                    let desc = props.description.trim();
+                    imp.description_row.set_visible(!desc.is_empty());
+                    if !desc.is_empty() {
+                        imp.description_row.set_subtitle(desc);
+                    }
+
+                    let is_stopped = matches!(
+                        props.active_state.to_ascii_lowercase().as_str(),
+                        "inactive" | "failed"
+                    );
+                    let show_pid = !is_stopped && props.main_pid > 0;
+                    imp.main_pid_row.set_visible(show_pid);
+                    if show_pid {
+                        imp.main_pid_row.set_subtitle(&props.main_pid.to_string());
+                    }
+
+                    let mem_opt = if is_stopped {
+                        None
                     } else {
-                        &props.control_group
+                        cgroup.memory_current_bytes
                     };
-                    imp.fragment_row
-                        .set_subtitle(&format!("Unit file: {frag} | Cgroup: {cg}"));
+                    imp.memory_row.set_visible(mem_opt.is_some());
+                    if let Some(bytes) = mem_opt {
+                        imp.memory_row.set_subtitle(&format_bytes(bytes));
+                    }
+
+                    let cpu_opt = if is_stopped {
+                        None
+                    } else {
+                        cgroup.cpu_usage_usec
+                    };
+                    imp.cpu_row.set_visible(cpu_opt.is_some());
+                    if let Some(usec) = cpu_opt {
+                        let cpu_text = if usec >= 1_000_000 {
+                            format!("{:.2} s", usec as f64 / 1_000_000.0)
+                        } else {
+                            format!("{:.1} ms", usec as f64 / 1000.0)
+                        };
+                        imp.cpu_row.set_subtitle(&cpu_text);
+                    }
+
+                    if let Some(path) = props.fragment_path {
+                        imp.unit_file_row.set_subtitle(&path.display().to_string());
+                        imp.unit_file_row.set_visible(true);
+                    } else {
+                        imp.unit_file_row.set_visible(false);
+                    }
+
+                    let cg = props.control_group.trim();
+                    imp.cgroup_row.set_visible(!cg.is_empty());
+                    if !cg.is_empty() {
+                        imp.cgroup_row.set_subtitle(cg);
+                    }
                 }
                 Err(err) => {
                     imp.toast_overlay
