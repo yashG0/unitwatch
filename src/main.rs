@@ -19,6 +19,7 @@
  */
 
 mod application;
+mod cli;
 mod config;
 mod window;
 
@@ -31,6 +32,11 @@ use gtk::{gio, glib};
 use gtk::prelude::*;
 
 fn main() -> glib::ExitCode {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(code) = cli::maybe_run(&args) {
+        return code;
+    }
+
     let appdir = std::env::var_os("APPDIR").map(std::path::PathBuf::from);
     let localedir = appdir
         .as_ref()

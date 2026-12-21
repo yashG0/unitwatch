@@ -396,6 +396,39 @@ pub fn parse_units_json(raw: &str) -> Result<Vec<SystemdUnitEntry>, serde_json::
     serde_json::from_str(raw)
 }
 
+pub fn serialize_units_json(units: &[SystemdUnitEntry]) -> Result<String, serde_json::Error> {
+    serde_json::to_string_pretty(units)
+}
+
+pub fn serialize_inspect_json(
+    scope: UnitScope,
+    unit_name: &str,
+    props: &UnitProperties,
+    cgroup: &CgroupMetrics,
+) -> Result<String, serde_json::Error> {
+    let payload = serde_json::json!({
+        "unit": unit_name,
+        "scope": match scope {
+            UnitScope::User => "user",
+            UnitScope::System => "system",
+        },
+        "category": UnitCategory::classify(unit_name, scope).label(),
+        "subcategory": UnitCategory::subcategory(unit_name),
+        "critical": is_critical_unit(unit_name, scope),
+        "properties": props,
+        "cgroup": cgroup,
+    });
+    serde_json::to_string_pretty(&payload)
+}
+
+pub fn serialize_journal_entry_jsonl(entry: &JournalEntry) -> Result<String, serde_json::Error> {
+    serde_json::to_string(entry)
+}
+
+pub fn serialize_journal_json(entries: &[JournalEntry]) -> Result<String, serde_json::Error> {
+    serde_json::to_string_pretty(entries)
+}
+
 pub fn parse_unit_show_properties(raw: &str) -> UnitProperties {
     let mut props = UnitProperties::default();
     for line in raw.lines() {
@@ -629,5 +662,28 @@ mod tests {
         assert_eq!(entry.realtime_usec, Some(1733290000000000));
         assert!(matches_journal_filter(&entry, Some(LogSeverity::Warning), "disk"));
         assert!(!matches_journal_filter(&entry, Some(LogSeverity::Error), "disk"));
+    }
+
+    #[test]
+    fn serializes_inspect_payload_as_json() {
+        let props = UnitProperties {
+            active_state: "active".into(),
+            sub_state: "running".into(),
+            main_pid: 1234,
+            control_group: "/user.slice/demo.service".into(),
+            fragment_path: Some(PathBuf::from("/usr/lib/systemd/user/demo.service")),
+            description: "Demo Service".into(),
+        };
+        let cgroup = CgroupMetrics {
+            memory_current_bytes: Some(4096),
+            cpu_usage_usec: Some(50_000),
+        };
+        let json = serialize_inspect_json(UnitScope::User, "pipewire.service", &props, &cgroup)
+            .expect("json");
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("valid json");
+        assert_eq!(parsed["unit"], "pipewire.service");
+        assert_eq!(parsed["scope"], "user");
+        assert_eq!(parsed["critical"], true);
+        assert_eq!(parsed["cgroup"]["memory_current_bytes"], 4096);
     }
 }
