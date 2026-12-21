@@ -1,6 +1,6 @@
-/* cli.rs
+/* lib.rs
  *
- * Headless CLI mode for UnitWatch.
+ * Zero-GUI headless CLI for UnitWatch.
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
@@ -9,7 +9,6 @@ use std::io::{self, IsTerminal, Write};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
-use gtk::glib;
 use unitwatch_core::{
     fetch_recent_journal, inspect_unit, is_critical_unit, list_units, matches_journal_filter,
     run_unit_action, serialize_inspect_json, serialize_journal_entry_jsonl, serialize_journal_json,
@@ -17,29 +16,41 @@ use unitwatch_core::{
     UnitAction, UnitCategory, UnitGroupBucket, UnitScope,
 };
 
-use crate::config::VERSION;
-
-pub fn maybe_run(args: &[String]) -> Option<glib::ExitCode> {
+pub fn maybe_run(args: &[String], version: &str, prog_name: &str) -> Option<u8> {
     let first = args.get(1)?.as_str();
     let code = match first {
         "-h" | "--help" | "help" => {
-            print_help();
-            glib::ExitCode::SUCCESS
+            print_help(version, prog_name, true);
+            0
         }
         "-V" | "--version" | "version" => {
-            println!("unitwatch {VERSION}");
-            glib::ExitCode::SUCCESS
+            println!("{prog_name} {version}");
+            0
         }
-        "list" => run_list(&args[2..]),
-        "inspect" => run_inspect(&args[2..]),
-        "logs" => run_logs(&args[2..]),
-        "start" => run_action(UnitAction::Start, &args[2..]),
-        "stop" => run_action(UnitAction::Stop, &args[2..]),
-        "restart" => run_action(UnitAction::Restart, &args[2..]),
-        "reload" => run_action(UnitAction::Reload, &args[2..]),
+        "list" => run_list(&args[2..], version, prog_name),
+        "inspect" => run_inspect(&args[2..], version, prog_name),
+        "logs" => run_logs(&args[2..], version, prog_name),
+        "start" => run_action(UnitAction::Start, &args[2..], version, prog_name),
+        "stop" => run_action(UnitAction::Stop, &args[2..], version, prog_name),
+        "restart" => run_action(UnitAction::Restart, &args[2..], version, prog_name),
+        "reload" => run_action(UnitAction::Reload, &args[2..], version, prog_name),
         _ => return None,
     };
     Some(code)
+}
+
+pub fn run_standalone(args: &[String], version: &str) -> u8 {
+    if args.len() <= 1 {
+        print_help(version, "unitwatch-cli", false);
+        return 0;
+    }
+    match maybe_run(args, version, "unitwatch-cli") {
+        Some(code) => code,
+        None => usage_error(
+            &format!("unknown command '{}'", args[1]),
+            "unitwatch-cli",
+        ),
+    }
 }
 
 fn use_color() -> bool {
@@ -79,16 +90,65 @@ fn format_cpu_usec(usec: u64) -> String {
     }
 }
 
+#[cfg(unix)]
 fn format_timestamp_hms(realtime_usec: Option<u64>) -> String {
+    #[repr(C)]
+    struct Tm {
+        tm_sec: i32,
+        tm_min: i32,
+        tm_hour: i32,
+        tm_mday: i32,
+        tm_mon: i32,
+        tm_year: i32,
+        tm_wday: i32,
+        tm_yday: i32,
+        tm_isdst: i32,
+        tm_gmtoff: isize,
+        tm_zone: *const u8,
+    }
+
+    extern "C" {
+        fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
+    }
+
     let Some(usec) = realtime_usec else {
         return "--:--:--".to_string();
     };
     let secs = (usec / 1_000_000) as i64;
-    glib::DateTime::from_unix_local(secs)
-        .ok()
-        .and_then(|dt| dt.format("%H:%M:%S").ok())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| "--:--:--".to_string())
+    let mut tm = Tm {
+        tm_sec: 0,
+        tm_min: 0,
+        tm_hour: 0,
+        tm_mday: 0,
+        tm_mon: 0,
+        tm_year: 0,
+        tm_wday: 0,
+        tm_yday: 0,
+        tm_isdst: 0,
+        tm_gmtoff: 0,
+        tm_zone: std::ptr::null(),
+    };
+    // SAFETY: `secs` and `tm` are valid pointers for the duration of the call.
+    let ptr = unsafe { localtime_r(&secs, &mut tm) };
+    if ptr.is_null() {
+        "--:--:--".to_string()
+    } else {
+        format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
+    }
+}
+
+#[cfg(not(unix))]
+fn format_timestamp_hms(realtime_usec: Option<u64>) -> String {
+    let Some(usec) = realtime_usec else {
+        return "--:--:--".to_string();
+    };
+    let secs = (usec / 1_000_000) % 86_400;
+    format!(
+        "{:02}:{:02}:{:02}",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
 }
 
 fn parse_severity(raw: &str) -> Result<LogSeverity, String> {
@@ -104,32 +164,36 @@ fn parse_severity(raw: &str) -> Result<LogSeverity, String> {
     }
 }
 
-fn usage_error(msg: &str) -> glib::ExitCode {
-    eprintln!("error: {msg}\nRun 'unitwatch --help' for usage.");
-    glib::ExitCode::from(2)
+fn usage_error(msg: &str, prog_name: &str) -> u8 {
+    eprintln!("error: {msg}\nRun '{prog_name} --help' for usage.");
+    2
 }
 
-fn runtime_error(msg: &str) -> glib::ExitCode {
+fn runtime_error(msg: &str) -> u8 {
     eprintln!("error: {msg}");
-    glib::ExitCode::FAILURE
+    1
 }
 
-fn print_help() {
+fn print_help(version: &str, prog_name: &str, show_gui_line: bool) {
+    let gui_line = if show_gui_line {
+        format!("  {prog_name:<28} Launch the GTK 4 / Libadwaita GUI\n")
+    } else {
+        String::new()
+    };
     println!(
         "\
-UnitWatch {VERSION} — Inspect systemd units, journal logs, and manage services
+UnitWatch {version} — Inspect systemd units, journal logs, and manage services
 
 USAGE:
-  unitwatch                         Launch the GTK 4 / Libadwaita GUI
-  unitwatch list [OPTIONS]          List systemd units
-  unitwatch inspect <UNIT> [OPTS]   Show state, PID, cgroup v2 metrics, and paths
-  unitwatch logs <UNIT> [OPTIONS]   Show recent or live journalctl entries
-  unitwatch start <UNIT> [OPTIONS]  Start a unit
-  unitwatch stop <UNIT> [OPTIONS]   Stop a unit (refused for critical units)
-  unitwatch restart <UNIT> [OPTS]   Restart a unit (refused for critical units)
-  unitwatch reload <UNIT> [OPTIONS] Reload a unit
-  unitwatch --help                  Print this help message
-  unitwatch --version               Print version information
+{gui_line}  {prog_name} list [OPTIONS]          List systemd units
+  {prog_name} inspect <UNIT> [OPTS]   Show state, PID, cgroup v2 metrics, and paths
+  {prog_name} logs <UNIT> [OPTIONS]   Show recent or live journalctl entries
+  {prog_name} start <UNIT> [OPTIONS]  Start a unit
+  {prog_name} stop <UNIT> [OPTIONS]   Stop a unit (refused for critical units)
+  {prog_name} restart <UNIT> [OPTS]   Restart a unit (refused for critical units)
+  {prog_name} reload <UNIT> [OPTIONS] Reload a unit
+  {prog_name} --help                  Print this help message
+  {prog_name} --version               Print version information
 
 COMMON OPTIONS:
   --user                            Target user session units (default)
@@ -138,6 +202,7 @@ COMMON OPTIONS:
 
 LIST OPTIONS:
   --services                        Show only .service units
+  --all                             Show all unit types (default)
   --failed | --active | --inactive  Filter by status bucket
   --category <NAME>                 Filter by category substring
   --search <QUERY>                  Filter by unit name, sub-category, or description
@@ -149,16 +214,16 @@ LOGS OPTIONS:
   --search <QUERY>                  Filter log message, process name, or PID
 
 EXAMPLES:
-  unitwatch list --failed --system
-  unitwatch list --services --search pipewire
-  unitwatch inspect pipewire.service --json
-  unitwatch logs pipewire.service -n 25 --level warn
-  unitwatch logs nginx.service --system -f
-  unitwatch restart ollama.service"
+  {prog_name} list --failed --system
+  {prog_name} list --services --search pipewire
+  {prog_name} inspect pipewire.service --json
+  {prog_name} logs pipewire.service -n 25 --level warn
+  {prog_name} logs nginx.service --system -f
+  {prog_name} restart ollama.service"
     );
 }
 
-fn run_list(args: &[String]) -> glib::ExitCode {
+fn run_list(args: &[String], version: &str, prog_name: &str) -> u8 {
     let mut scope = UnitScope::User;
     let mut services_only = false;
     let mut bucket_filter: Option<UnitGroupBucket> = None;
@@ -180,22 +245,24 @@ fn run_list(args: &[String]) -> glib::ExitCode {
             "--category" => {
                 i += 1;
                 let Some(val) = args.get(i) else {
-                    return usage_error("missing value for --category");
+                    return usage_error("missing value for --category", prog_name);
                 };
                 category_query = Some(val.to_lowercase());
             }
             "--search" | "-s" => {
                 i += 1;
                 let Some(val) = args.get(i) else {
-                    return usage_error("missing value for --search");
+                    return usage_error("missing value for --search", prog_name);
                 };
                 search_query = val.to_lowercase();
             }
             "-h" | "--help" => {
-                print_help();
-                return glib::ExitCode::SUCCESS;
+                print_help(version, prog_name, prog_name == "unitwatch");
+                return 0;
             }
-            other => return usage_error(&format!("unknown option '{other}' for 'list'")),
+            other => {
+                return usage_error(&format!("unknown option '{other}' for 'list'"), prog_name);
+            }
         }
         i += 1;
     }
@@ -244,7 +311,7 @@ fn run_list(args: &[String]) -> glib::ExitCode {
         return match serialize_units_json(&filtered) {
             Ok(out) => {
                 println!("{out}");
-                glib::ExitCode::SUCCESS
+                0
             }
             Err(e) => runtime_error(&format!("failed to serialize units: {e}")),
         };
@@ -253,7 +320,7 @@ fn run_list(args: &[String]) -> glib::ExitCode {
     let color = use_color();
     if filtered.is_empty() {
         println!("No matching units.");
-        return glib::ExitCode::SUCCESS;
+        return 0;
     }
 
     let groups = [
@@ -293,10 +360,10 @@ fn run_list(args: &[String]) -> glib::ExitCode {
         }
     }
 
-    glib::ExitCode::SUCCESS
+    0
 }
 
-fn run_inspect(args: &[String]) -> glib::ExitCode {
+fn run_inspect(args: &[String], version: &str, prog_name: &str) -> u8 {
     let mut scope = UnitScope::User;
     let mut json_output = false;
     let mut unit_name: Option<String> = None;
@@ -307,15 +374,15 @@ fn run_inspect(args: &[String]) -> glib::ExitCode {
             "--user" => scope = UnitScope::User,
             "--json" => json_output = true,
             "-h" | "--help" => {
-                print_help();
-                return glib::ExitCode::SUCCESS;
+                print_help(version, prog_name, prog_name == "unitwatch");
+                return 0;
             }
             s if s.starts_with('-') => {
-                return usage_error(&format!("unknown option '{s}' for 'inspect'"));
+                return usage_error(&format!("unknown option '{s}' for 'inspect'"), prog_name);
             }
             s => {
                 if unit_name.is_some() {
-                    return usage_error("expected a single <UNIT> argument");
+                    return usage_error("expected a single <UNIT> argument", prog_name);
                 }
                 unit_name = Some(s.to_string());
             }
@@ -323,7 +390,7 @@ fn run_inspect(args: &[String]) -> glib::ExitCode {
     }
 
     let Some(unit) = unit_name else {
-        return usage_error("missing required <UNIT> argument for 'inspect'");
+        return usage_error("missing required <UNIT> argument for 'inspect'", prog_name);
     };
 
     let (props, cgroup) = match inspect_unit(scope, &unit) {
@@ -335,7 +402,7 @@ fn run_inspect(args: &[String]) -> glib::ExitCode {
         return match serialize_inspect_json(scope, &unit, &props, &cgroup) {
             Ok(out) => {
                 println!("{out}");
-                glib::ExitCode::SUCCESS
+                0
             }
             Err(e) => runtime_error(&format!("failed to serialize unit properties: {e}")),
         };
@@ -394,7 +461,7 @@ fn run_inspect(args: &[String]) -> glib::ExitCode {
     println!("  {:<14} {}", "Cgroup:", cgroup_path);
     println!("  {:<14} {}", "Protected:", protected);
 
-    glib::ExitCode::SUCCESS
+    0
 }
 
 fn print_journal_entry(entry: &JournalEntry, color: bool) {
@@ -418,7 +485,7 @@ fn print_journal_entry(entry: &JournalEntry, color: bool) {
     println!("{} [{sev}]{pid}{comm}: {}", colorize(&ts, "2", color), entry.message);
 }
 
-fn run_logs(args: &[String]) -> glib::ExitCode {
+fn run_logs(args: &[String], version: &str, prog_name: &str) -> u8 {
     let mut scope = UnitScope::User;
     let mut limit: usize = 50;
     let mut follow = false;
@@ -437,40 +504,40 @@ fn run_logs(args: &[String]) -> glib::ExitCode {
             "-n" | "--lines" => {
                 i += 1;
                 let Some(val) = args.get(i) else {
-                    return usage_error("missing value for --lines");
+                    return usage_error("missing value for --lines", prog_name);
                 };
                 match val.parse::<usize>() {
                     Ok(n) => limit = n,
-                    Err(_) => return usage_error(&format!("invalid line count '{val}'")),
+                    Err(_) => return usage_error(&format!("invalid line count '{val}'"), prog_name),
                 }
             }
             "--level" | "--severity" => {
                 i += 1;
                 let Some(val) = args.get(i) else {
-                    return usage_error("missing value for --level");
+                    return usage_error("missing value for --level", prog_name);
                 };
                 match parse_severity(val) {
                     Ok(s) => min_severity = Some(s),
-                    Err(e) => return usage_error(&e),
+                    Err(e) => return usage_error(&e, prog_name),
                 }
             }
             "--search" | "-s" => {
                 i += 1;
                 let Some(val) = args.get(i) else {
-                    return usage_error("missing value for --search");
+                    return usage_error("missing value for --search", prog_name);
                 };
                 query = val.to_string();
             }
             "-h" | "--help" => {
-                print_help();
-                return glib::ExitCode::SUCCESS;
+                print_help(version, prog_name, prog_name == "unitwatch");
+                return 0;
             }
             s if s.starts_with('-') => {
-                return usage_error(&format!("unknown option '{s}' for 'logs'"));
+                return usage_error(&format!("unknown option '{s}' for 'logs'"), prog_name);
             }
             s => {
                 if unit_name.is_some() {
-                    return usage_error("expected a single <UNIT> argument");
+                    return usage_error("expected a single <UNIT> argument", prog_name);
                 }
                 unit_name = Some(s.to_string());
             }
@@ -479,7 +546,7 @@ fn run_logs(args: &[String]) -> glib::ExitCode {
     }
 
     let Some(unit) = unit_name else {
-        return usage_error("missing required <UNIT> argument for 'logs'");
+        return usage_error("missing required <UNIT> argument for 'logs'", prog_name);
     };
 
     let color = use_color();
@@ -537,10 +604,10 @@ fn run_logs(args: &[String]) -> glib::ExitCode {
         }
     }
 
-    glib::ExitCode::SUCCESS
+    0
 }
 
-fn run_action(action: UnitAction, args: &[String]) -> glib::ExitCode {
+fn run_action(action: UnitAction, args: &[String], version: &str, prog_name: &str) -> u8 {
     let mut scope = UnitScope::User;
     let mut unit_name: Option<String> = None;
 
@@ -549,15 +616,18 @@ fn run_action(action: UnitAction, args: &[String]) -> glib::ExitCode {
             "--system" => scope = UnitScope::System,
             "--user" => scope = UnitScope::User,
             "-h" | "--help" => {
-                print_help();
-                return glib::ExitCode::SUCCESS;
+                print_help(version, prog_name, prog_name == "unitwatch");
+                return 0;
             }
             s if s.starts_with('-') => {
-                return usage_error(&format!("unknown option '{s}' for '{}'", action.subcommand()));
+                return usage_error(
+                    &format!("unknown option '{s}' for '{}'", action.subcommand()),
+                    prog_name,
+                );
             }
             s => {
                 if unit_name.is_some() {
-                    return usage_error("expected a single <UNIT> argument");
+                    return usage_error("expected a single <UNIT> argument", prog_name);
                 }
                 unit_name = Some(s.to_string());
             }
@@ -565,17 +635,41 @@ fn run_action(action: UnitAction, args: &[String]) -> glib::ExitCode {
     }
 
     let Some(unit) = unit_name else {
-        return usage_error(&format!(
-            "missing required <UNIT> argument for '{}'",
-            action.subcommand()
-        ));
+        return usage_error(
+            &format!("missing required <UNIT> argument for '{}'", action.subcommand()),
+            prog_name,
+        );
     };
 
     match run_unit_action(scope, &unit, action) {
         Ok(msg) => {
             println!("{msg}");
-            glib::ExitCode::SUCCESS
+            0
         }
         Err(e) => runtime_error(&e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_bytes_and_cpu() {
+        assert_eq!(format_bytes(512), "512 B");
+        assert_eq!(format_bytes(2048), "2.0 KiB");
+        assert_eq!(format_bytes(10 * 1024 * 1024), "10.0 MiB");
+        assert_eq!(format_cpu_usec(250_000), "250.0 ms");
+        assert_eq!(format_cpu_usec(1_500_000), "1.50 s");
+    }
+
+    #[test]
+    fn parses_severity_aliases() {
+        assert_eq!(parse_severity("err").unwrap(), LogSeverity::Error);
+        assert_eq!(parse_severity("WARNING").unwrap(), LogSeverity::Warning);
+        assert_eq!(parse_severity("not").unwrap(), LogSeverity::Notice);
+        assert_eq!(parse_severity("6").unwrap(), LogSeverity::Info);
+        assert_eq!(parse_severity("dbg").unwrap(), LogSeverity::Debug);
+        assert!(parse_severity("bogus").is_err());
     }
 }

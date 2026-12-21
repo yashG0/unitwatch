@@ -19,22 +19,21 @@
  */
 
 mod application;
-mod cli;
 mod config;
 mod window;
 
 use self::application::UnitwatchApplication;
 use self::window::UnitwatchWindow;
 
-use config::{GETTEXT_PACKAGE, LOCALEDIR, PKGDATADIR};
+use config::{GETTEXT_PACKAGE, LOCALEDIR, PKGDATADIR, VERSION};
 use gettextrs::{bind_textdomain_codeset, bindtextdomain, textdomain};
 use gtk::{gio, glib};
 use gtk::prelude::*;
 
 fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().collect();
-    if let Some(code) = cli::maybe_run(&args) {
-        return code;
+    if let Some(code) = unitwatch_cli::maybe_run(&args, VERSION, "unitwatch") {
+        return glib::ExitCode::from(i32::from(code));
     }
 
     let appdir = std::env::var_os("APPDIR").map(std::path::PathBuf::from);

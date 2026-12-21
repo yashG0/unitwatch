@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/core"]
+members = [".", "crates/core", "crates/cli"]
 resolver = "2"
 
 [package]
@@ -9,6 +9,7 @@ edition = "2021"
 
 [dependencies]
 unitwatch-core = { path = "crates/core" }
+unitwatch-cli = { path = "crates/cli" }
 gettext-rs = { version = "0.7", features = ["gettext-system"] }
 gtk = { version = "0.9", package = "gtk4", features = ["gnome_47"] }
 

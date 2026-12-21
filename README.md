@@ -110,7 +110,23 @@ unitwatch restart ollama.service
 
 Download the latest binaries from [GitHub Releases](https://github.com/yashG0/unitwatch/releases).
 
-#### Flatpak Bundle *(Recommended)*
+#### Standalone CLI *(Servers / Headless)*
+
+A tiny **~830 KB** binary (`unitwatch-cli`) with **zero GTK, GLib, Wayland, or X11 dependencies**—ideal for cloud VMs, containers, and SSH boxes.
+
+```bash
+chmod +x unitwatch-cli-v1.1.0-x86_64
+sudo mv unitwatch-cli-v1.1.0-x86_64 /usr/local/bin/unitwatch-cli
+unitwatch-cli list --system --failed
+```
+
+Or compile just the CLI from source:
+
+```bash
+cargo build --release -p unitwatch-cli
+```
+
+#### Flatpak Bundle *(Desktop — Recommended)*
 
 Requires the `org.gnome.Platform//51` runtime (Flatpak will prompt to install it if missing).
 
@@ -162,7 +178,7 @@ flatpak build-bundle /tmp/unitwatch-flatpak-repo dist/UnitWatch-v1.1.0-x86_64.fl
 #### Run Tests
 
 ```bash
-cargo test -p unitwatch-core
+cargo test --workspace
 ```
 
 ---
@@ -211,10 +227,11 @@ unitwatch/
 ├── meson.build                   # Meson build orchestrator
 ├── me.yashgaurkar.UnitWatch.json # Flatpak manifest
 ├── crates/
+│   ├── cli/                      # unitwatch-cli: zero-GUI headless server binary
 │   └── core/                     # unitwatch-core: systemctl, journalctl, cgroup v2 & guards
 ├── data/                         # .desktop entry, AppStream metainfo, GSettings schema & icons
 ├── po/                           # Gettext translations
-└── src/                          # GTK 4 + Libadwaita app, CLI (cli.rs) & window controller
+└── src/                          # GTK 4 + Libadwaita app & window controller
 ```
 
 ---

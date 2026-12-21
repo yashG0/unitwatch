@@ -1,0 +1,17 @@
+[package]
+name = "unitwatch-cli"
+version = "1.1.0"
+edition = "2021"
+description = "Headless CLI for UnitWatch — inspect systemd units, stream journal logs, and run guarded service actions with zero GUI dependencies."
+license = "GPL-3.0-or-later"
+
+[lib]
+name = "unitwatch_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "unitwatch-cli"
+path = "src/main.rs"
+
+[dependencies]
+unitwatch-core = { path = "../core" }
