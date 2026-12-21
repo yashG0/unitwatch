@@ -166,6 +166,8 @@ mod imp {
         #[template_child]
         pub transient_expander: TemplateChild<adw::ExpanderRow>,
         #[template_child]
+        pub inspector_title: TemplateChild<adw::WindowTitle>,
+        #[template_child]
         pub inspector_stack: TemplateChild<gtk::Stack>,
         #[template_child]
         pub meta_group: TemplateChild<adw::PreferencesGroup>,
@@ -242,6 +244,7 @@ mod imp {
                 inactive_group: TemplateChild::default(),
                 transient_group: TemplateChild::default(),
                 transient_expander: TemplateChild::default(),
+                inspector_title: TemplateChild::default(),
                 inspector_stack: TemplateChild::default(),
                 meta_group: TemplateChild::default(),
                 state_row: TemplateChild::default(),
@@ -352,6 +355,8 @@ mod imp {
                     .selection_seq
                     .set(obj.imp().selection_seq.get() + 1);
                 obj.imp().inspector_stack.set_visible_child_name("empty");
+                obj.imp().inspector_title.set_title("UnitWatch");
+                obj.imp().inspector_title.set_subtitle("");
                 obj.sync_action_buttons(None, obj.current_scope());
                 obj.reload_units();
             }
@@ -1019,17 +1024,25 @@ impl UnitwatchWindow {
 
         let scope = self.current_scope();
         let target = unit_name.to_string();
-        let cached_state = self
+        let cached_entry = self
             .imp()
             .units
             .borrow()
             .iter()
             .find(|u| u.unit == target)
-            .map(|u| u.active.clone());
+            .map(|u| (u.active.clone(), u.sub.clone()));
         *self.imp().selected_unit.borrow_mut() = Some(target.clone());
-        *self.imp().selected_state.borrow_mut() = cached_state;
+        *self.imp().selected_state.borrow_mut() = cached_entry.as_ref().map(|(a, _)| a.clone());
         self.imp().selected_can_reload.set(false);
-        self.imp().meta_group.set_title(&target);
+        self.imp().inspector_title.set_title(&target);
+        if let Some((active, sub)) = cached_entry {
+            self.imp()
+                .inspector_title
+                .set_subtitle(&format!("{active} ({sub})"));
+        } else {
+            self.imp().inspector_title.set_subtitle("");
+        }
+        self.imp().meta_group.set_title("Details");
         self.clear_inspector_rows();
         self.sync_action_buttons(Some(&target), scope);
 
@@ -1059,6 +1072,9 @@ impl UnitwatchWindow {
                 Ok((props, cgroup)) => {
                     *imp.selected_state.borrow_mut() = Some(props.active_state.clone());
                     imp.selected_can_reload.set(props.can_reload);
+                    imp.inspector_title.set_title(&target);
+                    imp.inspector_title
+                        .set_subtitle(&format!("{} ({})", props.active_state, props.sub_state));
                     window.sync_action_buttons(Some(&target), scope);
 
                     let state_display = format!(
