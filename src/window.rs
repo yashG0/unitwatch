@@ -53,6 +53,19 @@ const ACCENT_PILL_CSS: &str = r#"
 .protected-note {
     color: @warning_color;
 }
+.theme-selector {
+    margin: 6px 12px 4px;
+}
+.theme-selector-btn {
+    min-width: 38px;
+    min-height: 38px;
+    padding: 0;
+    border-radius: 999px;
+}
+.theme-selector-btn:checked {
+    background-color: @accent_bg_color;
+    color: @accent_fg_color;
+}
 "#;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -150,6 +163,44 @@ fn format_journal_error_message(raw: &str) -> String {
     }
 }
 
+fn build_theme_selector() -> gtk::Box {
+    let container = gtk::Box::builder()
+        .orientation(gtk::Orientation::Horizontal)
+        .spacing(12)
+        .halign(gtk::Align::Center)
+        .css_classes(["theme-selector"])
+        .build();
+
+    let system_btn = gtk::ToggleButton::builder()
+        .icon_name("preferences-desktop-appearance-symbolic")
+        .tooltip_text("Follow System")
+        .action_name("app.color-scheme")
+        .action_target(&"system".to_variant())
+        .css_classes(["theme-selector-btn"])
+        .build();
+
+    let light_btn = gtk::ToggleButton::builder()
+        .icon_name("display-brightness-symbolic")
+        .tooltip_text("Light")
+        .action_name("app.color-scheme")
+        .action_target(&"light".to_variant())
+        .css_classes(["theme-selector-btn"])
+        .build();
+
+    let dark_btn = gtk::ToggleButton::builder()
+        .icon_name("weather-clear-night-symbolic")
+        .tooltip_text("Dark")
+        .action_name("app.color-scheme")
+        .action_target(&"dark".to_variant())
+        .css_classes(["theme-selector-btn"])
+        .build();
+
+    container.append(&system_btn);
+    container.append(&light_btn);
+    container.append(&dark_btn);
+    container
+}
+
 fn push_bounded_entry(ring: &mut VecDeque<JournalEntry>, entry: JournalEntry) {
     if ring.len() >= MAX_JOURNAL_ENTRIES {
         ring.pop_front();
@@ -189,6 +240,8 @@ mod imp {
         pub transient_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub transient_expander: TemplateChild<adw::ExpanderRow>,
+        #[template_child]
+        pub primary_menu_button: TemplateChild<gtk::MenuButton>,
         #[template_child]
         pub inspector_title: TemplateChild<adw::WindowTitle>,
         #[template_child]
@@ -269,6 +322,7 @@ mod imp {
                 inactive_group: TemplateChild::default(),
                 transient_group: TemplateChild::default(),
                 transient_expander: TemplateChild::default(),
+                primary_menu_button: TemplateChild::default(),
                 inspector_title: TemplateChild::default(),
                 inspector_stack: TemplateChild::default(),
                 meta_group: TemplateChild::default(),
@@ -333,6 +387,23 @@ mod imp {
             install_accent_css();
             let obj = self.obj();
             self.inspector_stack.set_visible_child_name("empty");
+            if let Some(popover) = self
+                .primary_menu_button
+                .popover()
+                .and_then(|p| p.downcast::<gtk::PopoverMenu>().ok())
+            {
+                popover.add_child(&build_theme_selector(), "theme");
+                let btn_weak = self.primary_menu_button.downgrade();
+                popover.connect_visible_notify(move |pop| {
+                    if let Some(btn) = btn_weak.upgrade() {
+                        if pop.is_visible() {
+                            btn.set_tooltip_text(None);
+                        } else {
+                            btn.set_tooltip_text(Some("Main Menu"));
+                        }
+                    }
+                });
+            }
             obj.sync_action_buttons(None, UnitScope::User);
 
             let categories = gtk::StringList::new(&[

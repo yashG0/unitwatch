@@ -38,22 +38,6 @@ fn parse_color_scheme(value: &str) -> adw::ColorScheme {
     }
 }
 
-fn color_scheme_index(value: &str) -> u32 {
-    match value {
-        "light" => 1,
-        "dark" => 2,
-        _ => 0,
-    }
-}
-
-fn color_scheme_from_index(index: u32) -> &'static str {
-    match index {
-        1 => "light",
-        2 => "dark",
-        _ => "system",
-    }
-}
-
 fn apply_color_scheme(value: &str) {
     let scheme = parse_color_scheme(value);
     adw::StyleManager::default().set_color_scheme(scheme);
@@ -186,27 +170,47 @@ impl UnitwatchApplication {
             .description("Choose how UnitWatch follows your desktop theme.")
             .build();
 
-        let choices = gtk::StringList::new(&["Follow System", "Light", "Dark"]);
-        let combo_row = adw::ComboRow::builder()
+        let scheme_row = adw::ActionRow::builder()
             .title("Color Scheme")
             .subtitle("Applies immediately across the app")
-            .model(&choices)
-            .selected(color_scheme_index(&self.current_color_scheme()))
             .build();
 
-        let app_weak = self.downgrade();
-        combo_row.connect_selected_notify(move |row| {
-            let next = color_scheme_from_index(row.selected());
-            if let Some(app) = app_weak.upgrade() {
-                app.activate_action("color-scheme", Some(&next.to_variant()));
-            }
-        });
+        let toggle_box = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .valign(gtk::Align::Center)
+            .css_classes(["linked"])
+            .build();
 
-        group.add(&combo_row);
+        let system_btn = gtk::ToggleButton::builder()
+            .label("System")
+            .tooltip_text("Follow System")
+            .action_name("app.color-scheme")
+            .action_target(&"system".to_variant())
+            .build();
+        let light_btn = gtk::ToggleButton::builder()
+            .label("Light")
+            .tooltip_text("Light Theme")
+            .action_name("app.color-scheme")
+            .action_target(&"light".to_variant())
+            .build();
+        let dark_btn = gtk::ToggleButton::builder()
+            .label("Dark")
+            .tooltip_text("Dark Theme")
+            .action_name("app.color-scheme")
+            .action_target(&"dark".to_variant())
+            .build();
+
+        toggle_box.append(&system_btn);
+        toggle_box.append(&light_btn);
+        toggle_box.append(&dark_btn);
+        scheme_row.add_suffix(&toggle_box);
+        group.add(&scheme_row);
         page.add(&group);
 
         let dialog = adw::PreferencesDialog::builder()
             .title("Preferences")
+            .content_width(480)
+            .content_height(240)
             .build();
         dialog.add(&page);
         dialog.present(Some(&window));
@@ -215,7 +219,7 @@ impl UnitwatchApplication {
     fn show_about(&self) {
         let window = self.active_window().unwrap();
         let about = adw::AboutDialog::builder()
-            .application_name("Unitwatch")
+            .application_name("UnitWatch")
             .application_icon("me.yashgaurkar.UnitWatch")
             .developer_name("Yash Gaurkar")
             .version(VERSION)
