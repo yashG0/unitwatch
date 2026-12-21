@@ -126,6 +126,21 @@ fn format_dbus_transient_title(unit_name: &str) -> Option<String> {
     }
 }
 
+fn format_journal_error_message(raw: &str) -> String {
+    let lower = raw.to_ascii_lowercase();
+    let is_permission = lower.contains("permission denied")
+        || lower.contains("insufficient permissions")
+        || lower.contains("not in the systemd-journal")
+        || lower.contains("not allowed");
+    if is_permission {
+        format!(
+            "Permission denied while reading journal logs. Add your user to the 'systemd-journal' group (or run with sufficient permissions) to view these logs.\n\nDetails: {raw}"
+        )
+    } else {
+        format!("Failed to read journal logs: {raw}")
+    }
+}
+
 fn push_bounded_entry(ring: &mut VecDeque<JournalEntry>, entry: JournalEntry) {
     if ring.len() >= MAX_JOURNAL_ENTRIES {
         ring.pop_front();
@@ -221,6 +236,7 @@ mod imp {
         pub action_in_progress: Cell<bool>,
         pub selection_seq: Cell<u64>,
         pub entries: RefCell<VecDeque<JournalEntry>>,
+        pub log_error: RefCell<Option<String>>,
         pub pending_entries: Arc<Mutex<Vec<JournalEntry>>>,
         pub follow_stop_flag: RefCell<Option<Arc<AtomicBool>>>,
         pub follow_child: SharedChild,
@@ -277,6 +293,7 @@ mod imp {
                 action_in_progress: Cell::new(false),
                 selection_seq: Cell::new(0),
                 entries: RefCell::new(VecDeque::new()),
+                log_error: RefCell::new(None),
                 pending_entries: Arc::new(Mutex::new(Vec::new())),
                 follow_stop_flag: RefCell::new(None),
                 follow_child: Arc::new(Mutex::new(None)),
@@ -479,11 +496,12 @@ mod imp {
                 obj,
                 move |_| {
                     obj.imp().entries.borrow_mut().clear();
+                    *obj.imp().log_error.borrow_mut() = None;
                     if let Ok(mut queue) = obj.imp().pending_entries.lock() {
                         queue.clear();
                     }
                     *obj.imp().rendered_filter.borrow_mut() = None;
-                    obj.imp().log_view.buffer().set_text("");
+                    obj.render_filtered_logs(false);
                 }
             ));
 
@@ -765,6 +783,8 @@ impl UnitwatchWindow {
             };
 
             if !drained.is_empty() {
+                let was_empty = window.imp().entries.borrow().is_empty();
+                let had_error = window.imp().log_error.borrow_mut().take().is_some();
                 {
                     let mut ring = window.imp().entries.borrow_mut();
                     for item in &drained {
@@ -772,7 +792,12 @@ impl UnitwatchWindow {
                     }
                 }
                 let follow_active = window.imp().log_follow_toggle.is_active();
-                window.append_filtered_logs(&drained, follow_active);
+                if was_empty || had_error {
+                    *window.imp().rendered_filter.borrow_mut() = None;
+                    window.render_filtered_logs(follow_active);
+                } else {
+                    window.append_filtered_logs(&drained, follow_active);
+                }
             }
 
             glib::ControlFlow::Continue
@@ -784,18 +809,25 @@ impl UnitwatchWindow {
         let imp = self.imp();
         let filter = self.active_log_filter();
 
-        let lines: Vec<String> = imp
-            .entries
-            .borrow()
-            .iter()
-            .filter(|e| matches_journal_filter(e, filter.min_severity, &filter.query))
-            .map(format_journal_line)
-            .collect();
-
-        let text = if lines.is_empty() {
-            "(No matching journal entries for current filter)".to_string()
+        let text = if let Some(err) = imp.log_error.borrow().as_deref() {
+            format_journal_error_message(err)
         } else {
-            lines.join("\n")
+            let entries = imp.entries.borrow();
+            if entries.is_empty() {
+                "No log entries for this unit.".to_string()
+            } else {
+                let lines: Vec<String> = entries
+                    .iter()
+                    .filter(|e| matches_journal_filter(e, filter.min_severity, &filter.query))
+                    .map(format_journal_line)
+                    .collect();
+
+                if lines.is_empty() {
+                    "No entries match your filters.".to_string()
+                } else {
+                    lines.join("\n")
+                }
+            }
         };
 
         let buffer = imp.log_view.buffer();
@@ -1043,6 +1075,7 @@ impl UnitwatchWindow {
             self.imp().inspector_title.set_subtitle("");
         }
         self.imp().meta_group.set_title("Details");
+        *self.imp().log_error.borrow_mut() = None;
         self.clear_inspector_rows();
         self.sync_action_buttons(Some(&target), scope);
 
@@ -1148,6 +1181,7 @@ impl UnitwatchWindow {
 
             match logs_res {
                 Ok(entries) => {
+                    *imp.log_error.borrow_mut() = None;
                     let mut ring = imp.entries.borrow_mut();
                     ring.clear();
                     for item in entries {
@@ -1159,10 +1193,9 @@ impl UnitwatchWindow {
                 }
                 Err(err) => {
                     imp.entries.borrow_mut().clear();
+                    *imp.log_error.borrow_mut() = Some(err);
                     *imp.rendered_filter.borrow_mut() = None;
-                    imp.log_view
-                        .buffer()
-                        .set_text(&format!("Failed to read journalctl logs: {err}"));
+                    window.render_filtered_logs(false);
                 }
             }
 
@@ -1175,7 +1208,7 @@ impl UnitwatchWindow {
 
 #[cfg(test)]
 mod tests {
-    use super::format_dbus_transient_title;
+    use super::{format_dbus_transient_title, format_journal_error_message};
 
     #[test]
     fn formats_transient_dbus_titles() {
@@ -1193,5 +1226,18 @@ mod tests {
             Some("org.freedesktop.portal.Desktop")
         );
         assert_eq!(format_dbus_transient_title("pipewire.service"), None);
+    }
+
+    #[test]
+    fn formats_journal_errors_with_permission_hint() {
+        let perm = format_journal_error_message(
+            "Hint: You are currently not seeing messages from other users. Permission denied",
+        );
+        assert!(perm.contains("systemd-journal"));
+        assert!(perm.contains("Permission denied"));
+
+        let other = format_journal_error_message("journalctl exited with status 1");
+        assert!(other.contains("Failed to read journal logs"));
+        assert!(!other.contains("systemd-journal"));
     }
 }
