@@ -193,6 +193,20 @@ pub struct JournalEntry {
     pub message: String,
 }
 
+fn is_flatpak() -> bool {
+    Path::new("/.flatpak-info").exists()
+}
+
+fn host_command(program: &str) -> Command {
+    if is_flatpak() {
+        let mut cmd = Command::new("flatpak-spawn");
+        cmd.args(["--host", program]);
+        cmd
+    } else {
+        Command::new(program)
+    }
+}
+
 pub fn kill_shared_child(child_slot: &SharedChild) {
     if let Ok(mut guard) = child_slot.lock() {
         if let Some(mut child) = guard.take() {
@@ -203,7 +217,7 @@ pub fn kill_shared_child(child_slot: &SharedChild) {
 }
 
 pub fn list_units(scope: UnitScope) -> Result<Vec<SystemdUnitEntry>, String> {
-    let mut cmd = Command::new("systemctl");
+    let mut cmd = host_command("systemctl");
     if scope == UnitScope::User {
         cmd.arg("--user");
     }
@@ -229,7 +243,7 @@ pub fn inspect_unit(
     scope: UnitScope,
     unit_name: &str,
 ) -> Result<(UnitProperties, CgroupMetrics), String> {
-    let mut cmd = Command::new("systemctl");
+    let mut cmd = host_command("systemctl");
     if scope == UnitScope::User {
         cmd.arg("--user");
     }
@@ -262,7 +276,7 @@ pub fn fetch_recent_journal(
     unit_name: &str,
     limit: usize,
 ) -> Result<Vec<JournalEntry>, String> {
-    let mut cmd = Command::new("journalctl");
+    let mut cmd = host_command("journalctl");
     if scope == UnitScope::User {
         cmd.arg("--user");
     }
@@ -329,7 +343,7 @@ pub fn stream_journal_follow<F>(
 where
     F: FnMut(JournalEntry),
 {
-    let mut cmd = Command::new("journalctl");
+    let mut cmd = host_command("journalctl");
     if scope == UnitScope::User {
         cmd.arg("--user");
     }
@@ -535,7 +549,7 @@ pub fn run_unit_action(
         ));
     }
 
-    let mut cmd = Command::new("systemctl");
+    let mut cmd = host_command("systemctl");
     if scope == UnitScope::User {
         cmd.arg("--user");
     }

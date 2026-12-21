@@ -97,7 +97,7 @@ unitwatch/
 
 ## ⚠️ Known Limitations
 
-- **Native Host Build Only:** The Flatpak manifest is not currently functional because the sandbox does not invoke host `systemctl`/`journalctl` via `flatpak-spawn`. Build and install natively with Meson.
+- **Local Flatpak Support:** Builds and runs locally via `flatpak-builder` using `flatpak-spawn --host` for `systemctl`/`journalctl` and read-only `/sys/fs/cgroup` access. Flathub publishing (offline vendored Cargo sources) is not yet configured.
 - **Point-in-Time Cgroup Metrics:** Memory and cumulative CPU time are read once when a unit is selected rather than polled continuously.
 - **Name-Based Unit Protection & Categorization:** Protected critical units and domain categories are matched by unit name rather than `RefuseManualStop` or systemd slice properties.
 
@@ -127,6 +127,15 @@ sudo meson install -C _build
 ```fish
 cargo test -p unitwatch-core
 unitwatch
+```
+
+### Local Flatpak Build & Install
+
+Requires `flatpak-builder`, `org.gnome.Platform//51`, `org.gnome.Sdk//51`, and `org.freedesktop.Sdk.Extension.rust-stable//26.08`.
+
+```bash
+flatpak-builder --user --install --force-clean /tmp/unitwatch-flatpak-build me.yashgaurkar.UnitWatch.json
+flatpak run me.yashgaurkar.UnitWatch
 ```
 
 ---
