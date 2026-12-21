@@ -28,6 +28,7 @@ src/resources.gresource
 build-dir/
 app/
 _build/
+dist/
 
 # Meson / Ninja build directories (if wrapping your Rust app in a Meson build system)
 build/

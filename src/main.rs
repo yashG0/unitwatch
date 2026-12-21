@@ -31,14 +31,26 @@ use gtk::{gio, glib};
 use gtk::prelude::*;
 
 fn main() -> glib::ExitCode {
+    let appdir = std::env::var_os("APPDIR").map(std::path::PathBuf::from);
+    let localedir = appdir
+        .as_ref()
+        .map(|d| d.join("usr/share/locale"))
+        .filter(|p| p.exists())
+        .unwrap_or_else(|| std::path::PathBuf::from(LOCALEDIR));
+    let pkgdatadir = appdir
+        .as_ref()
+        .map(|d| d.join("usr/share/unitwatch"))
+        .filter(|p| p.join("unitwatch.gresource").exists())
+        .unwrap_or_else(|| std::path::PathBuf::from(PKGDATADIR));
+
     // Set up gettext translations
-    bindtextdomain(GETTEXT_PACKAGE, LOCALEDIR).expect("Unable to bind the text domain");
+    bindtextdomain(GETTEXT_PACKAGE, localedir).expect("Unable to bind the text domain");
     bind_textdomain_codeset(GETTEXT_PACKAGE, "UTF-8")
         .expect("Unable to set the text domain encoding");
     textdomain(GETTEXT_PACKAGE).expect("Unable to switch to the text domain");
 
     // Load resources
-    let resources = gio::Resource::load(PKGDATADIR.to_owned() + "/unitwatch.gresource")
+    let resources = gio::Resource::load(pkgdatadir.join("unitwatch.gresource"))
         .expect("Could not load resources");
     gio::resources_register(&resources);
 
